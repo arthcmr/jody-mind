@@ -9,6 +9,8 @@ import type { Attention } from '../types/judge.js';
 import type { CalEvent, Person, ThreadState, ThreadSummary } from '../types/world.js';
 import { createDerivedStore } from '../store/derived.js';
 import { applyOps } from '../moves/ops.js';
+import type { WidgetCard, WidgetDigest } from '../types/catalog.js';
+import { recipeKeyOf } from '../catalog/catalog.js';
 
 /** The planning zones of the simulated board, in the same arrangement as the app: To sort on the left, the matrix beside it. */
 export const SIM_ZONES: Record<ZoneName, Rect> = {
@@ -40,6 +42,10 @@ export interface SimHostOptions {
   attention?: Partial<Attention>;
   model?: ModelPort;
   view?: Rect;
+  /** The widget library. Absent means the host has no catalog port, as before Phase I. */
+  catalog?: WidgetCard[];
+  /** What each widget shows, by widget item id. */
+  digests?: Record<string, WidgetDigest>;
 }
 
 export interface SimHost {
@@ -57,6 +63,10 @@ export interface SimHost {
   /** Every trace event. Step names and ids only. */
   traces: { at: number; step: string; detail: Record<string, unknown> }[];
   setModel(model: ModelPort | undefined): void;
+  /** Set or clear what a widget shows. */
+  setDigest(item: string, digest: WidgetDigest | null): void;
+  /** Replace the widget library. The catalog version changes with it. */
+  setCatalog(cards: WidgetCard[]): void;
 }
 
 export function createSimHost(o: SimHostOptions): SimHost {
@@ -64,9 +74,16 @@ export function createSimHost(o: SimHostOptions): SimHost {
   const clock = { now: () => t, set: (x: number) => { t = x; }, advance: (ms: number) => { t += ms; } };
   let board: BoardSnapshot = { items: {}, order: [], view: o.view ?? SIM_VIEW, zones: SIM_ZONES, widgets: {} };
   if (o.items?.length) board = applyOps(board, o.items.map((item) => ({ op: 'add' as const, item })));
-  const widgets: Record<string, string> = {};
-  for (const it of Object.values(board.items)) if (it.type === 'widget' && typeof (it.data as { recipe?: string }).recipe === 'string') widgets[(it.data as { recipe: string }).recipe] = it.id;
-  board = { ...board, widgets };
+  const digests: Record<string, WidgetDigest> = { ...o.digests };
+  let cards = o.catalog ? [...o.catalog] : undefined;
+  let version = 1;
+  /** The snapshot as a host builds it: widgets by recipe key (the first of each), and their digests. */
+  const snapshot = (): BoardSnapshot => {
+    const widgets: Record<string, string> = {};
+    for (const id of board.order) { const it = board.items[id]; const key = it?.type === 'widget' ? recipeKeyOf(it) : undefined; if (key && !(key in widgets)) widgets[key] = id; }
+    const shown = Object.fromEntries(Object.entries(digests).filter(([id]) => board.items[id]));
+    return { ...board, widgets, ...(Object.keys(shown).length ? { digests: shown } : {}) };
+  };
   const events = [...(o.events ?? [])];
   const threads = new Map((o.threads ?? []).map((th) => [th.thread_id, th]));
   const people = [...(o.people ?? [])];
@@ -87,7 +104,7 @@ export function createSimHost(o: SimHostOptions): SimHost {
   const ports: Ports = {
     clock,
     store: createDerivedStore(clock),
-    board: { snapshot: () => board, apply: (txn) => { txns.push(txn); board = applyOps(board, txn.ops); } },
+    board: { snapshot, apply: (txn) => { txns.push(txn); board = applyOps(board, txn.ops); } },
     calendar: { events: async (from, to) => events.filter((e) => e.start < to && e.end > from) },
     mail: {
       threadState: async (id) => { const th = threads.get(id); return th ? state(th) : null; },
@@ -98,11 +115,14 @@ export function createSimHost(o: SimHostOptions): SimHost {
     attention: { read: () => (attention.tab_in_front ? { ...attention, last_seen_at: t } : { ...attention }) },
     trace: (e) => { traces.push(e); },
     ...(o.model ? { model: o.model } : {}),
+    ...(cards ? { catalog: { widgets: () => cards ?? [], version: () => `sim-${version}` } } : {}),
   };
 
   return {
     ports, clock, txns, events, threads, people, attention, traces,
-    board: () => board,
+    board: snapshot,
+    setDigest(item, digest) { if (digest) digests[item] = digest; else delete digests[item]; },
+    setCatalog(next) { cards = [...next]; version++; if (!ports.catalog) ports.catalog = { widgets: () => cards ?? [], version: () => `sim-${version}` }; },
     userApply(ops) { board = applyOps(board, ops); },
     setModel(model) { if (model) ports.model = model; else delete ports.model; },
   };

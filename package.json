@@ -32,7 +32,7 @@
   ],
   "scripts": {
     "dev": "vite --config dashboard/vite.config.ts",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/stamp-version.mjs",
     "build:dashboard": "vite build --config dashboard/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

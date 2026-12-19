@@ -1,4 +1,4 @@
-/** The scenario suite: 90 records from Intelligence3/docs/SCENARIOS.md, each one executable. */
+/** The scenario suite: 104 records from Intelligence3/docs/SCENARIOS.md, each one executable. */
 import type { ScenarioResult } from '../sim/types.js';
 import { MV } from './records/mv.js';
 import { JD } from './records/jd.js';
@@ -7,10 +7,11 @@ import { CS } from './records/cs.js';
 import { GR } from './records/gr.js';
 import { IN } from './records/in.js';
 import { FW } from './records/fw.js';
+import { WG } from './records/wg.js';
 import { runOne, runScenarios as runList, type ScenarioFilter } from './run.js';
 import type { Scenario } from './types.js';
 
-export const SCENARIOS: Scenario[] = [...MV, ...JD, ...AK, ...CS, ...GR, ...IN, ...FW];
+export const SCENARIOS: Scenario[] = [...MV, ...JD, ...AK, ...CS, ...GR, ...IN, ...FW, ...WG];
 
 export const runScenarios = (filter?: ScenarioFilter): Promise<ScenarioResult[]> => runList(SCENARIOS, filter);
 export { runOne };

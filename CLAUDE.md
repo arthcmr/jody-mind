@@ -1,12 +1,12 @@
 # Jody mind: CLAUDE.md
 
-Status: **building**. The core is built and tested. It is not yet integrated into any host. Last checked 2026-12-18 (PT): 22 test files, 1298 tests, all passing; 90 scenario records, 64 pass, 0 fail, 26 skipped on purpose.
+Status: **building**. The core is built and tested, and Phase I (board fluency and the widget catalog, `docs/PHASE_I_BOARD_FLUENCY.md`) was built on 2026-12-19 (PT). The mind is wired into jody-app behind that app's `mind.on` switch, off by default, and the app's widget side sits behind a second switch, `mind.widgets`, on by default inside `mind.on` (see `docs/INTEGRATION.md` section 0 for what is wired and what is still a gap). On 2026-12-19 (PT) the owner changed one Phase I rule: a widget Jody adds without being asked is added directly with a note on it, not proposed as a ghost (`docs/DECISIONS.md` MD-33). Last checked 2026-12-19 (PT): 26 test files, 1842 tests, all passing; 104 scenario records, 79 pass, 0 fail, 25 skipped on purpose.
 
 ## 1. What this is
 
 jody-mind is the mind of Jody, a chief of staff that lives on a person's planning board. It reads what happens (mail, calendar, chat, gestures on the board, things the person types), decides whether anything needs saying, and if so makes one typed, checked, reversible change on the board. Its output is a "move", not chat text. It is pure TypeScript: no screen, no network, no storage of its own. A host gives it ports (a clock, the board, the calendar, mail, people, attention, a store, and a model) and it does the thinking.
 
-jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is the host: the browser extension that owns Google access, storage and the person's keys. This package plugs into the app through ports. It does not import either one and never edits them. The kit's `Item`, `Op` and `Txn` types are mirrored in `src/types/board.ts` so a kit board can be passed in as is.
+jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is the host: the browser extension that owns Google access, storage and the person's keys. This package plugs into the app through ports. It does not import either one and never edits them. The kit's `Item`, `Op` and `Txn` types are mirrored in `src/types/board.ts` so a kit board can be passed in as is. The mirror was brought in step with the kit on 2026-12-19 (MD-23), and jody-app has a type check that fails when the two drift.
 
 ## 2. Doc map
 
@@ -18,7 +18,7 @@ jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is 
 | `docs/ARCHITECTURE.md` | You need the pipeline, the data model, the ports, or what runs on the device and what runs on the server. |
 | `docs/DECISIONS.md` | You are about to change a rule, add a dependency, or wonder why something is the way it is. |
 | `docs/INTEGRATION.md` | You are wiring the mind into jody-app, or writing an adapter. |
-| `docs/PHASE_I_BOARD_FLUENCY.md` | You are giving the mind knowledge of the widget library, widget contents, or a way to add a widget. Spec only, not built. |
+| `docs/PHASE_I_BOARD_FLUENCY.md` | You are touching the widget catalog, digests, the `widget` move, validators M14 to M16 or the widget signals. Built 2026-12-19; its last section says what differs from the spec. |
 | `docs/BUILD_CONTRACTS.md` | You are about to write a helper. Check that a frozen module does not already do it. |
 | `docs/SUBAGENTS.md` | You are splitting work between a lead and workers. |
 | `docs/DESIGN_SYSTEM.md` | You are touching the dashboard look and feel. |
@@ -60,7 +60,7 @@ Run the whole gate with `npm run test:all`. It runs these in order:
 5. `npm run build:dashboard` (needs the dashboard config)
 6. `npm run e2e` (`node scripts/e2e.mjs`: builds the dashboard, drives every view in Chromium, saves screenshots to `dashboard/screenshots/`)
 
-Checked on 2026-12-18 (PT): all six steps pass.
+Checked on 2026-12-18 (PT): all six steps pass. On 2026-12-19 (PT), after Phase I, all six steps were run again with `npm run test:all` and pass (`check:pure` reports 69 files).
 
 ## 6. Conventions
 

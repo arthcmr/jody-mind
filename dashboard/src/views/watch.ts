@@ -5,8 +5,8 @@ import { drawBoard } from '../board.js';
 import { h } from '../dom.js';
 import { pushToast } from '../state.js';
 import { SELF, TUE_10, TZ } from '../sample.js';
-import { btn, card, pageHeader } from '../ui.js';
-import { didSentence, gateName, plain } from '../words.js';
+import { btn, card, gateList, pageHeader } from '../ui.js';
+import { didSentence, plain } from '../words.js';
 
 const PEOPLE: Person[] = [
   { id: 'p-alex', name: 'Alex Rivera', email: SELF, role: 'self', confirmed: true },
@@ -85,14 +85,14 @@ function explain(s: Session): HTMLElement {
   if (!reacted.length) {
     body.push(h('p', { id: 'watch-verdict', text: 'Jody read it and found nothing it could do for you, so it said nothing. That is the usual answer.' }));
     const heard = s.last[0];
-    if (heard) body.push(h('ol', { class: 'gates' }, heard.steps.map((x) => h('li', {}, h('span', { class: 'gate', text: gateName(x.step) }), h('span', { class: 'gate-detail', text: plain(x.detail) })))));
+    if (heard) body.push(gateList(heard));
   } else {
     for (const d of reacted) {
       const move = d.moves[0];
       body.push(h('p', { id: 'watch-verdict', text: didSentence(d) }));
       if (move?.words) body.push(h('p', { class: 'jody-edge say-line', text: plain(move.words.text) }));
       if (move) body.push(h('p', { class: 'muted', text: `Why: ${plain(move.why)}` }));
-      body.push(h('ol', { class: 'gates' }, d.steps.map((x) => h('li', {}, h('span', { class: 'gate', text: gateName(x.step) }), h('span', { class: 'gate-detail', text: plain(x.detail) })))));
+      body.push(gateList(d));
       if (move?.sources.length) body.push(h('p', { class: 'muted', text: `Sources: ${move.sources.map((x) => x.label).join('; ')}` }));
     }
   }

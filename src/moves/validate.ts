@@ -1,5 +1,5 @@
 /**
- * Validators M1 to M13. They run on the move, after it is written and before it is compiled.
+ * Validators M1 to M16. They run on the move, after it is written and before it is compiled.
  * They correct where they can and block where they must, and every correction is traced.
  * EXPRESSION_LAYER_SPEC section 5.
  */
@@ -10,6 +10,11 @@ import { truncateWords, wordCount, sentences } from '../util/text.js';
 import { CAPS, ownWords, wordsCapFor } from './caps.js';
 import { anchorItem } from './compile.js';
 import { checkGrounding, type GroundingContext } from './grounding.js';
+import type { WidgetCard } from '../types/catalog.js';
+import { missingNeeds, recipeKeyOf, widgetKeysOn } from '../catalog/catalog.js';
+import { fit } from '../catalog/schema.js';
+import { metaOf } from './compile.js';
+import { DAY, nextLocalTime } from '../util/time.js';
 
 export interface ValidateContext {
   board: BoardSnapshot;
@@ -20,9 +25,23 @@ export interface ValidateContext {
   /** The case's live item on the board, if it has one. */
   case_item?: string;
   evidence: GroundingContext;
+  /** The widget catalog for this turn. Absent means no catalog: no widget is added and a refresh is unchecked, as before Phase I. */
+  widgets?: WidgetRules;
 }
 
-export interface Validated { move: Move | null; corrections: Correction[]; held: boolean; missing?: string[] }
+export interface WidgetRules {
+  card(key: string): WidgetCard | undefined;
+  /** Keys the Judge was offered this turn. An uninstructed widget must be one of them. */
+  shortlist: readonly string[];
+  /** Uninstructed widgets already proposed today. */
+  proposed_today: number;
+}
+
+export interface Validated {
+  move: Move | null; corrections: Correction[]; held: boolean; missing?: string[];
+  /** When a validator held the move for a set time (M15: the next day). */
+  until?: number;
+}
 
 const strings = (v: unknown, out: string[] = []): string[] => {
   if (typeof v === 'string') out.push(v);
@@ -43,8 +62,18 @@ export function shownText(m: Move): string[] {
   return out.filter(Boolean);
 }
 
+/** A patch that only sets data on a widget is the widget doing its job. Moving, resizing or removing their widget is a change to their thing. */
 const touchesTheirs = (ops: Op_[], board: BoardSnapshot): boolean =>
-  ops.some((o) => (o.op === 'patch' || o.op === 'remove') && !!board.items[o.id] && !isJodys(board.items[o.id]) && board.items[o.id]!.type !== 'widget');
+  ops.some((o) => {
+    if (o.op !== 'patch' && o.op !== 'remove') return false;
+    const it = board.items[o.id];
+    if (!it || isJodys(it)) return false;
+    return it.type !== 'widget' || o.op === 'remove' || Object.keys(o.set).length > 0;
+  });
+
+/** An unanswered proposal of Jody's is on the board. */
+const openProposal = (board: BoardSnapshot): boolean =>
+  Object.values(board.items).some((i) => i.type === 'proposal' && isJodys(i) && metaOf(i)?.state === 'proposed');
 
 export function validate(input: Move, ctx: ValidateContext): Validated {
   let m: Move = input;
@@ -58,9 +87,58 @@ export function validate(input: Move, ctx: ValidateContext): Validated {
     fix(rule, 'blocked', detail);
     return { move: null, corrections, held: false, ...(missing ? { missing } : {}) };
   };
-  const hold = (rule: string, detail: string): Validated => { fix(rule, 'held', detail); return { move: m, corrections, held: true }; };
+  const hold = (rule: string, detail: string, until?: number): Validated => { fix(rule, 'held', detail); return { move: m, corrections, held: true, ...(until != null ? { until } : {}) }; };
 
   if (m.kind === 'none') return { move: m, corrections, held: false };
+
+  // M14: a widget comes from the catalog, was offered this turn, and its connections are there.
+  if (m.kind === 'widget') {
+    const w = ctx.widgets;
+    const p = m.payload;
+    const card = w && typeof p?.recipe === 'string' ? w.card(p.recipe) : undefined;
+    if (!w || !card) return blocked('M14', 'That widget is not in the catalog.');
+    if (!m.instructed && !w.shortlist.includes(card.key)) return blocked('M14', 'That widget was not offered this turn.');
+    const missing = missingNeeds(card, ctx.situation.access.connected);
+    if (missing.length) return blocked('M14', `It needs a connection that is not there: ${missing.join(', ')}.`);
+    if (card.singleton && widgetKeysOn(ctx.board).includes(card.key)) {
+      const id = ctx.board.widgets?.[card.key] ?? Object.values(ctx.board.items).find((i) => i.type === 'widget' && recipeKeyOf(i) === card.key)?.id;
+      if (!m.instructed || !id) return blocked('M14', 'One is already on the board.');
+      fix('M14', 'act', 'One is already on the board, so it is brought into view.',
+        { ...base(), kind: 'act', anchor: { item: id }, words: { form: 'line', text: `${card.name} is already here.` }, payload: { ops: [{ op: 'reorder', ids: [id], to: 'top' }], label: `${card.name} is already here` } } as MoveOf<'act'>);
+    } else {
+      let next = m;
+      if (p.params !== undefined) {
+        const f = card.params ? fit(p.params, card.params) : { ok: true, value: undefined, dropped: Object.keys(p.params), errors: [] };
+        if (!f.ok) return blocked('M14', `Its parameters do not fit: ${f.errors.join('; ')}.`);
+        if (f.dropped.length) {
+          const { params: _drop, ...rest } = p;
+          next = { ...next, payload: { ...rest, ...(f.value && Object.keys(f.value as object).length ? { params: f.value as Record<string, unknown> } : {}) } };
+          fix('M14', 'widget', `Parameters the widget does not take were dropped: ${f.dropped.join(', ')}.`, next);
+        }
+      }
+      if (p.size && !(p.size.w > 0 && p.size.h > 0)) { const { size: _s, ...rest } = next.payload; next = { ...next, payload: rest }; fix('M14', 'widget', 'An unusable size was dropped.', next); }
+      const a = next.anchor;
+      if (a && ('surface' in a || 'widget' in a)) { next = { ...next, anchor: { zone: 'to_sort' } }; fix('M14', 'widget', 'A widget lands on the board, so it goes beside To sort.', next); }
+      // Code owns autonomy: a widget is Jody's own card, so it is added, asked for or not. Unasked, it comes
+      // with a note (compile) and counts against the day's budget (M15).
+      const autonomy = 'auto';
+      if (next.autonomy !== autonomy) { next = { ...next, autonomy }; m = next; }
+
+      // M15: one unrequested widget a day, and none while a proposal of Jody's is unanswered.
+      if (!m.instructed) {
+        const waiting = openProposal(ctx.board);
+        const spent = w.proposed_today >= CAPS.widgets_unrequested_day;
+        if (waiting || spent) {
+          const detail = waiting ? 'A proposal of Jody\'s is still unanswered.' : 'One unrequested widget a day.';
+          if (m.rung < 2) return blocked('M15', `${detail} Dropped.`);
+          const s = ctx.situation;
+          // Tomorrow's brief: the next brief if it falls on a later day, otherwise the one after it.
+          const midnight = nextLocalTime(s.now.at, s.now.tz, '00:00');
+          return hold('M15', `${detail} Held.`, spent ? (s.next_brief_at >= midnight ? s.next_brief_at : s.next_brief_at + DAY) : undefined);
+        }
+      }
+    }
+  }
 
   // M2: their things are theirs. An uninstructed change to one becomes a proposal.
   if (m.kind === 'act' && !m.instructed && touchesTheirs(m.payload.ops, ctx.board)) {
@@ -111,6 +189,29 @@ export function validate(input: Move, ctx: ValidateContext): Validated {
         { ...base(), kind: 'refresh', anchor: { item: ctx.case_item }, payload: { data: { title: m.payload.title, result: m.payload.result, ...m.payload.data } } } as MoveOf<'refresh'>);
     } else if ((m.kind === 'ask' || m.kind === 'prepare' || m.kind === 'page') && !onCase) {
       fix('M3', m.kind, 'Anchored to the case item that is already on the board.', { ...m, anchor: { item: ctx.case_item } } as Move);
+    }
+  }
+
+  // M16: a refresh sets only what the widget's card accepts. Without a catalog it is unchecked, as before.
+  if (m.kind === 'refresh' && ctx.widgets) {
+    const t = anchorItem(m.anchor, ctx.board);
+    const key = m.anchor && 'widget' in m.anchor ? m.anchor.widget : t?.type === 'widget' ? recipeKeyOf(t) : undefined;
+    if (t && (t.type === 'widget' || (m.anchor && 'widget' in m.anchor))) {
+      const card = key ? ctx.widgets.card(key) : undefined;
+      if (!card?.accepts) return blocked('M16', card ? 'That widget does not take updates from Jody.' : 'That widget is not in the catalog, so it is not refreshed.');
+      const f = fit(m.payload.data, card.accepts);
+      if (!f.ok) return blocked('M16', `The update does not fit the widget: ${f.errors.join('; ')}.`);
+      const capText = (v: unknown): unknown =>
+        typeof v === 'string' ? (wordCount(v) > CAPS.prose ? truncateWords(v, CAPS.prose) : v)
+        : Array.isArray(v) ? v.map(capText)
+        : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, capText(x)])) : v;
+      const data = capText(f.value) as Record<string, unknown>;
+      const trimmed = JSON.stringify(data) !== JSON.stringify(f.value);
+      if (f.dropped.length || trimmed) {
+        if (!Object.keys(data).length) return blocked('M16', `Nothing in the update is something the widget takes: ${f.dropped.join(', ')}.`);
+        fix('M16', 'refresh', [f.dropped.length ? `Keys the widget does not take were dropped: ${f.dropped.join(', ')}.` : '', trimmed ? 'Long text was trimmed.' : ''].filter(Boolean).join(' '),
+          { ...m, payload: { data } } as Move);
+      }
     }
   }
 
@@ -190,10 +291,13 @@ export function validate(input: Move, ctx: ValidateContext): Validated {
     if (m.kind === 'ask' && ctx.situation.board.open_questions >= ctx.budgets.open_questions_max) return hold('M11', 'Three questions are already open.');
     if (m.kind === 'ask' && ctx.situation.budgets.questions_today >= ctx.budgets.unrequested_questions_per_day) return hold('M11', 'Enough unrequested questions for one day.');
     if (m.rung < 3 && ctx.situation.board.jody_items_in_view >= ctx.budgets.jody_items_in_view_max) {
-      const brief = ctx.board.widgets?.brief;
+      // With a catalog, the brief must say it takes lines. Otherwise the move waits.
+      const briefKey = ['brief', 'morning_brief'].find((k) => ctx.board.widgets?.[k] && ctx.board.items[ctx.board.widgets[k]!]);
+      const takesLines = (k: string): boolean => { const f = fit({ lines: ['x'] }, ctx.widgets?.card(k)?.accepts ?? null); return !!ctx.widgets?.card(k)?.accepts && f.ok && !f.dropped.length; };
+      const brief = briefKey && (!ctx.widgets || takesLines(briefKey)) ? briefKey : undefined;
       const text = m.words?.text ?? (m.kind === 'ask' ? m.payload.question : '');
       if (brief && text) fix('M11', 'refresh', 'The board is full, so it rides in the brief.',
-        { ...base(), kind: 'refresh', anchor: { widget: 'brief' }, payload: { data: { lines: [text] } } } as MoveOf<'refresh'>);
+        { ...base(), kind: 'refresh', anchor: { widget: brief }, payload: { data: { lines: [text] } } } as MoveOf<'refresh'>);
       else return hold('M11', 'The board is full.');
     }
   }

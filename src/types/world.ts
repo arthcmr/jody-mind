@@ -69,7 +69,9 @@ export interface ChatMessage {
 export type BoardSignalKind =
   | 'handed_to_jody' | 'moved_to_zone' | 'removed' | 'opened' | 'edited' | 'answered'
   | 'accepted' | 'declined' | 'undone' | 'marked_wrong' | 'sent_unchanged' | 'sent_edited'
-  | 'autonomy_changed' | 'kept' | 'linked' | 'created' | 'ticked' | 'grouped';
+  | 'autonomy_changed' | 'kept' | 'linked' | 'created' | 'ticked' | 'grouped'
+  /** Widget gestures (Phase I). `detail.recipe` carries the recipe key, `detail.row` the row id. */
+  | 'widget_added' | 'widget_removed' | 'widget_pinned' | 'widget_row_opened';
 
 export interface BoardSignal {
   kind: BoardSignalKind;

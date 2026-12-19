@@ -9,12 +9,14 @@ import { groundingView } from './views/grounding.js';
 import { scenariosView } from './views/scenarios.js';
 import { modelsView } from './views/models.js';
 import { journalView } from './views/journal.js';
+import { catalogView } from './views/catalog.js';
 
 type View = (root: HTMLElement) => void | (() => void);
 const ROUTES: { path: string; label: string; view: View }[] = [
   { path: '/day', label: 'A day at Lumen Grid', view: dayView },
   { path: '/judgment', label: 'Judgment', view: judgmentView },
   { path: '/watch', label: 'Board watcher', view: watchView },
+  { path: '/catalog', label: 'Widget catalog', view: catalogView },
   { path: '/grounding', label: 'Grounding', view: groundingView },
   { path: '/scenarios', label: 'Scenarios', view: scenariosView },
   { path: '/models', label: 'Models', view: modelsView },

@@ -4,11 +4,13 @@ import type { Op, SourceRef, ZoneName } from './board.js';
 export type MoveKind =
   | 'none' | 'act' | 'note' | 'place' | 'refresh' | 'ask' | 'prepare' | 'propose'
   | 'gather' | 'page' | 'say' | 'notify'
+  /** Adds a widget from the catalog. Uninstructed, it is added too, with a note on it, at most one a day. */
+  | 'widget'
   /** Housekeeping. Never chosen by the Judge, only by the aging rule. */
   | 'retire';
 
 export const JUDGE_MOVE_KINDS: readonly MoveKind[] = [
-  'none', 'act', 'note', 'place', 'refresh', 'ask', 'prepare', 'propose', 'gather', 'page', 'say', 'notify',
+  'none', 'act', 'note', 'place', 'refresh', 'ask', 'prepare', 'propose', 'gather', 'page', 'say', 'notify', 'widget',
 ];
 
 export type Anchor =
@@ -57,6 +59,14 @@ export interface Payloads {
   say: { refs: string[] };
   notify: { title: string; open: string };
   retire: { items: string[] };
+  widget: {
+    /** A key from the catalog. */
+    recipe: string;
+    /** Checked against WidgetCard.params. */
+    params?: Record<string, unknown>;
+    /** Override of the default size. Rare. */
+    size?: { w: number; h: number };
+  };
 }
 
 export interface MoveBase {
@@ -116,6 +126,8 @@ export interface Presence {
   /** One line in Jody's bubble or the chat, with chips for the items it touched. */
   bubble?: { text: string; refs: string[] };
   notification?: { title: string; body: string; open: string };
+  /** An item that is already there and should be brought into view. */
+  reveal?: string;
 }
 
 export interface Compiled {

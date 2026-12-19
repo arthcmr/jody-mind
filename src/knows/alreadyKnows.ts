@@ -6,6 +6,7 @@ import { textOf, type BoardSnapshot } from '../types/board.js';
 import type { Situation } from '../types/judge.js';
 import type { Person, Signal, ThreadState } from '../types/world.js';
 import { overlap } from '../util/text.js';
+import { digestFresh, recipeKeyOf } from '../catalog/catalog.js';
 
 export type Knows =
   | { knows: false }
@@ -38,6 +39,35 @@ const SAME = 0.75;
 const digits = (x: string): string => (x.match(/\d+/g) ?? []).join(',');
 const sameFact = (a: string, b: string): boolean => overlap(a, b) >= SAME && digits(a) === digits(b);
 
+/** The ids a signal is about, as a widget row would carry them: an event id, a thread id, a file id. */
+export function sourceIds(signal: Signal): string[] {
+  switch (signal.kind) {
+    case 'calendar': return [signal.event.id, ...(signal.event.recurring_id ? [signal.event.recurring_id] : [])];
+    case 'mail': return [signal.message.thread_id, signal.message.id];
+    case 'insight': return signal.insight.sources.map((s) => s.id);
+    default: return [];
+  }
+}
+
+export interface ShownRow { item: string; key?: string; row: { id: string; label: string }; fresh_at: number }
+
+/**
+ * The row of a widget in view that already shows what this signal is about. Only a digest that is
+ * loaded and at most 30 minutes old counts: a stale digest never hides anything.
+ */
+export function rowShowing(board: BoardSnapshot, s: Situation, ids: readonly string[]): ShownRow | null {
+  if (!board.digests || !ids.length) return null;
+  for (const item of s.attention.looking_at) {
+    const d = board.digests[item];
+    if (!digestFresh(d, s.now.at)) continue;
+    const row = d.rows?.find((r) => ids.includes(r.id));
+    if (!row) continue;
+    const key = recipeKeyOf(board.items[item]) ?? Object.entries(board.widgets ?? {}).find(([, id]) => id === item)?.[0];
+    return { item, ...(key ? { key } : {}), row, fresh_at: d.fresh_at! };
+  }
+  return null;
+}
+
 export function alreadyKnows(i: KnowsInput): Knows {
   const { signal, situation: s, thread } = i;
 
@@ -54,6 +84,10 @@ export function alreadyKnows(i: KnowsInput): Knows {
       return { knows: true, reason: 'they_made_it', detail: 'They created or changed this event themselves.', then: 'none' };
     if (me && me.response !== 'needsAction' && signal.change !== 'starting' && signal.change !== 'ended')
       return { knows: true, reason: 'they_responded', detail: `They already ${me.response} it.`, then: 'none' };
+    // A calendar widget in view that loaded after the change is already showing it.
+    const row = signal.change === 'starting' || signal.change === 'ended' ? null : rowShowing(i.board, s, sourceIds(signal));
+    if (row && (row.fresh_at >= signal.at || /\b(accepted|declined|tentative|cancelled|moved)\b/i.test(row.row.label)))
+      return { knows: true, reason: 'in_front_of_them', detail: 'A widget in view already shows it.', then: 'none' };
   }
 
   if (i.fact) {
@@ -67,6 +101,10 @@ export function alreadyKnows(i: KnowsInput): Knows {
       const it = i.board.items[id];
       if (it && overlap(textOf(it), i.fact) >= SAME)
         return { knows: true, reason: 'in_front_of_them', detail: 'It is already on an item in view.', then: 'none' };
+      // The same fact on a widget row in view, when the widget is fresh enough to trust.
+      const d = i.board.digests?.[id];
+      if (digestFresh(d, s.now.at) && [d.text, ...(d.rows ?? []).map((r) => r.label)].some((t) => sameFact(t, i.fact!)))
+        return { knows: true, reason: 'in_front_of_them', detail: 'A widget in view already shows it.', then: 'none' };
     }
   }
 

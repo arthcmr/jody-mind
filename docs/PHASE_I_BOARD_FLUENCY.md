@@ -1,6 +1,6 @@
 # Jody mind: Phase I. Board fluency and the widget catalog
 
-Written 2026-12-19 (PT). Status: **spec, not built**. Nothing in `src/` changes until the owner accepts section 11.
+Written 2026-12-19 (PT). Status: **built on 2026-12-19 (PT)**. Section 11 was settled with its own recommendations (`docs/DECISIONS.md` MD-24). Section 13 says what was built and where it differs from this spec; the sections above are left as written. **Rule changed by the owner on 2026-12-19 (PT), after the build:** a widget Jody adds without being asked is added directly, together with a short note on it (a child sticker, 12 words at most, `noteMode` always). One undo takes both back. Everything else stands: one unrequested widget a day (M15), none while one of Jody's proposals is unanswered, only from the shortlist (M14), removing or undoing it is a no for that widget for 30 days, and an asked-for widget is added with a toast and no note. Wherever sections 1 to 12 say an unasked widget is a ghost proposal that the person accepts or declines, read it with this rule (`docs/DECISIONS.md` MD-33).
 
 This phase answers one question raised during integration with jody-app: how does the mind know what is on the board, what it may do there, and which widgets exist, when the library will hold dozens of them.
 
@@ -328,3 +328,41 @@ Integration order for the host: H1 and H4 first (read only, safe), then H3, then
 - **Tag drift.** Tags written loosely make the shortlist noisy. Mitigation: the fixed vocabulary, the validator skipping unknown tags, and the acceptance numbers per key.
 - **Widget sprawl.** Dozens available invites clutter. Mitigation: M15, the proposal form, the 30 day memory of removals, and M11's existing board budget.
 - **Two sources of truth for recipes** (the bundle and the catalog adapter). Mitigation: the adapter derives cards from recipes on each `version()` change and stores nothing.
+
+## 13. What was built
+
+Built on 2026-12-19 (PT). On that day: 26 test files, 1823 tests passing; 104 scenario records, 79 pass, 0 fail, 25 skipped (WG 14 of 14 pass, IN-11 runs). Feature by feature: `docs/FEATURES.md` section 14. Files: `FEATURE_MAP.md` sections 2.1 to 2.3, 2.6 to 2.8, 2.10, 2.15, 2.17 and 2.20.
+
+| Step | Files | Tests |
+| :-- | :-- | :-- |
+| I1 Types, port, sim | `src/types/catalog.ts`, `src/ports.ts` (`CatalogPort`), `src/types/board.ts` (`digests`), `src/sim/catalog.ts`, `src/sim/host.ts` | `tests/catalog.test.ts` (`SIM_CATALOG` is ten cards with the app's ten keys, plus `pipeline` and `hiring_loop` as extras) |
+| I2 Reading the board | `src/situation/build.ts` (`widgetReadings`, `describeWidgets`), `src/knows/alreadyKnows.ts` (`sourceIds`, `rowShowing`), the row note in `src/mind.ts` | `tests/widget-mind.test.ts`, WG-7 |
+| I3 Shortlist | `src/catalog/catalog.ts`, `src/catalog/shortlist.ts` | `tests/catalog.test.ts`, WG-12 |
+| I4 The `widget` move | `src/types/move.ts`, `src/moves/compile.ts`, `src/moves/placement.ts` (`widgetSpot`) | `tests/widget-moves.test.ts` |
+| I5 Validators | `src/moves/validate.ts` (M14, M15, M16, M2 and M11 extended), `src/catalog/schema.ts` (`fit`), `src/moves/caps.ts` | `tests/widget-moves.test.ts`, `tests/catalog.test.ts` (`fit`), WG-8, WG-9, WG-13, WG-14 |
+| I6 The Judge | `src/judge/prompt.ts`, `src/priors/priors.ts` (`actions.widget_is_rare`), the `widget` branch in `src/mind.ts` | `tests/widget-mind.test.ts`, WG-1, WG-2, WG-5, WG-6, WG-10 |
+| I7 Signals | `src/types/world.ts`, `gesture` in `src/mind.ts`, `src/catalog/events.ts` | `tests/widget-mind.test.ts`, WG-11, IN-11 |
+| I8 Dashboard | `dashboard/src/views/catalog.ts`, `dashboard/src/ui.ts`, `dashboard/src/board.ts`, `scripts/e2e.mjs` | The e2e block for the catalog view (`dashboard/screenshots/catalog.png`); passes on 2026-12-19 |
+
+Also built, from section 6.6: `src/learn/widgets.ts` (`proposeWidgetShifts`), tested in `tests/learn-widgets.test.ts`. Typed ask: `widgetAsked` (WG-3, WG-4).
+
+**Where it differs from the spec**
+
+- **Changed by the owner on 2026-12-19 (PT), after the build: no ghost for a widget.** Spec sections 1, 6.1, 6.5, 8 (WG-1), 11 (question 2) and 12 describe an unasked widget as a ghost proposal with Accept and Not now. The rule now: a widget Jody adds without being asked is added directly, together with a short note on it (a child sticker, 12 words at most, `noteMode` always). One undo takes both back. Everything else stands: one unrequested widget a day (M15), none while one of Jody's proposals is unanswered, only from the shortlist (M14), removing or undoing it is a no for that widget for 30 days, and an asked-for widget is added with a toast and no note. In code: `compile` always adds the widget and, when `!move.instructed` and there are words, a child note; the toast title is the words only when asked for, otherwise "Jody added a widget"; M14 sets autonomy `auto` for every widget move; the ledger event `proposed` now means "added without being asked" and still counts the day's budget; `accepted` and `declined` can no longer come from a widget move. WG-1 now expects the widget and its note, not a ghost.
+
+- **The writer is not used.** When the Judge answers `widget_new:<key>`, code builds the move: the line is the card's name and what it shows (25 words at most), the reason is the verdict's reason cut to the `why` cap. A model call would add nothing (MD-25).
+- **Row notes are a sticker on the widget.** When a widget in view already shows the row a note is about, the note becomes a child sticker on the widget with `link` set to the row id. There is no row-level patch (section 6.5 allowed one). It applies to a draft that would be a new sticky or an unanchored note, and to the first widget of that key.
+- **Through the whole mind, a second widget on a spent budget is dropped before M15.** With the day's one spent, or a proposal waiting, no shortlist is built, so the Judge is not offered one, and a key it names anyway is not on the shortlist, so there is no move. M15's hold ("held to the next day") is reachable when `validate` is called directly (WG-6 checks that and that the mind adds nothing) and when a held widget is validated again on release.
+- **`widgetSpot` takes a size, not a card:** `widgetSpot(board, size, anchor)`; `compile` looks the card up through an optional `card` in its options.
+- **Context tags come from the sender's role, the week kind, a few plain words in the case title and signal text, the hour, and the source.** Not from `src/cases/cases.ts` kinds, and the first week tag comes from `MindConfig.first_week_until`, not from `src/detectors/firstweek.ts` (MD-29).
+- **Needs match by alias** (`gcal` is also `calendar` or `google`; MD-30), because the app's access names differ from the recipes'.
+- **A widget the person added, and pins, are stored `confirmed`,** so they outlive 30 days and `forget(source)` (MD-28). Section 5.4 did not say.
+- **M2 lets a data-only patch of the person's widget through** (the widget doing its job). Moving, resizing or removing it is still a proposal.
+- **M11 folds into a brief widget only when it takes lines.** The brief is the key `brief` or `morning_brief` (the second is new). With a catalog its card must accept `lines`; without one either key folds, as `brief` did before.
+- **M14 on an instructed duplicate singleton** becomes an `act` that raises the existing widget to the top, and `Presence` gained `reveal` so the host can bring it into view.
+- **M16 trims text over 40 words** (`CAPS.prose`) as well as dropping keys the card does not accept; the grounding check on refresh text is the existing M6.
+- **`widget_removed` of a Jody widget** records a `removed` outcome and a `removed` ledger event (not "declined"); both rest the key for 30 days.
+- **Three additions to `Mind`:** `catalog()`, `refreshOrder()` and `widgets` (the ledger). `Decision` gained `shortlist`, and the Judge's `Verdict.intent` an optional `recipe`.
+- **The AK record in I2 is WG-7.** No new AK record was added.
+- **Learning is not wired.** `proposeWidgetShifts` is a separate pure function that the dashboard calls; `applyLearning` and the mind do not.
+- **Digests are never stored.** Unchanged from section 5.2.

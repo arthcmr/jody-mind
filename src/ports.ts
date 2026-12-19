@@ -6,6 +6,7 @@
 import type { BoardSnapshot, Txn } from './types/board.js';
 import type { Attention } from './types/judge.js';
 import type { CalEvent, Person, ThreadState, ThreadSummary } from './types/world.js';
+import type { WidgetCard } from './types/catalog.js';
 
 export interface Clock { now(): number }
 
@@ -30,6 +31,17 @@ export interface BoardPort {
 }
 
 export interface AttentionPort { read(): Attention }
+
+/**
+ * The widget library as data (Phase I). The mind reads it, never writes it. A new widget in the
+ * host is a new record here, with no change in the mind.
+ */
+export interface CatalogPort {
+  /** The whole library. Called at start and when `version` changes. */
+  widgets(): WidgetCard[];
+  /** Changes whenever the library changes. Lets the mind cache its index. */
+  version(): string;
+}
 
 /** The org map: who people are to the principal. */
 export interface PeoplePort {
@@ -94,6 +106,8 @@ export interface Ports {
   people: PeoplePort;
   attention: AttentionPort;
   store: DerivedStore;
+  /** Absent means the mind refreshes widgets it finds on the board and never proposes a new one. */
+  catalog?: CatalogPort;
   /** Absent means model-free: detectors, gates and moves still work, nothing is written by a model. */
   model?: ModelPort;
   /** Trace sink. Never receives message text or keys. */

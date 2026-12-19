@@ -7,6 +7,8 @@ const GAP = 12;
 export const SIZE = {
   sticky: { w: 160, h: 112 }, small: { w: 124, h: 88 }, note: { w: 150, h: 46 }, question: { w: 196, h: 86 },
   task: { w: 340, h: 250 }, result: { w: 308, h: 178 }, doc: { w: 200, h: 120 }, proposal: { w: 160, h: 60 },
+  /** A widget whose card gives no size. */
+  widget: { w: 360, h: 320 },
 } as const;
 
 const hit = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -55,3 +57,30 @@ export function userSectionAt(board: BoardSnapshot, p: { x: number; y: number })
 }
 
 export const inView = (board: BoardSnapshot, r: Rect): boolean => !!board.view && hit(r, board.view);
+
+/**
+ * Where a new widget goes. Beside the item or inside the section its anchor names. With a zone
+ * anchor, in free space at the edge of the zone, never inside a planning zone and never on top of
+ * anything. When nothing near is free it lands further out, off screen if it must.
+ */
+export function widgetSpot(board: BoardSnapshot, size: { w: number; h: number }, anchor: { item?: Item; section?: Item; zone?: ZoneName }): { x: number; y: number } {
+  const { w, h } = size;
+  if (anchor.section) return freeSpot(board, anchor.section, w, h);
+  if (anchor.item) { const at = beside(board, anchor.item, w, h); return { x: at.x, y: at.y }; }
+  const zone = zoneRect(board, anchor.zone ?? 'to_sort');
+  // The planning zones themselves are obstacles here: a widget is too large to sit in one.
+  const zones = Object.values(board.zones ?? {}).filter((z): z is Rect => !!z);
+  const obs = [...obstacles(board), ...zones];
+  const edges = [
+    { x: zone.x + zone.w + GAP, y: zone.y }, { x: zone.x, y: zone.y + zone.h + GAP },
+    { x: zone.x - w - GAP, y: zone.y }, { x: zone.x, y: zone.y - h - GAP },
+  ];
+  // Prefer an edge the person can see.
+  const ranked = [...edges.filter((t) => inView(board, { ...t, w, h })), ...edges.filter((t) => !inView(board, { ...t, w, h }))];
+  for (const t of ranked) if (free({ ...t, w, h }, obs)) return t;
+  for (let dx = zone.w + GAP; dx < 6000; dx += 40) {
+    const t = { x: zone.x + dx, y: zone.y };
+    if (free({ ...t, w, h }, obs)) return t;
+  }
+  return edges[0]!;
+}

@@ -3,8 +3,8 @@ import { textOf } from '../../../src/index.js';
 import { drawBoard, boardUi } from '../board.js';
 import { h, icon, type IconName } from '../dom.js';
 import { app, buildDay, nextStep, play, runAll, select, subscribe, notify, type ModelMode, recorded } from '../state.js';
-import { btn, pageHeader, segmented, statusMark } from '../ui.js';
-import { CHANNEL, KIND, OUTCOME, RUNGS, didSentence, gateName, money, plain } from '../words.js';
+import { btn, gateList, pageHeader, segmented, statusMark } from '../ui.js';
+import { CHANNEL, KIND, OUTCOME, RUNGS, didSentence, money, plain } from '../words.js';
 
 export function dayView(root: HTMLElement): () => void {
   const render = () => {
@@ -174,7 +174,7 @@ function decisionBlock(d: Decision, open: boolean): HTMLElement {
         d.judged_by ? h('dt', { text: 'Judged by' }) : null, d.judged_by ? h('dd', { text: d.judged_by === 'model' ? (app.mode === 'live' ? 'a live model' : 'the scripted model') : d.judged_by === 'rules' ? 'a rule' : 'code' }) : null)));
   }
   body.push(h('div', { class: 'sec' }, h('h4', { text: 'Gates, in order' }),
-    d.steps.length ? h('ol', { class: 'gates' }, d.steps.map((s) => h('li', {}, h('span', { class: 'gate', text: gateName(s.step) }), h('span', { class: 'gate-detail', text: plain(s.detail) })))) : h('p', { class: 'muted', text: 'No gate recorded anything.' })));
+    d.steps.length ? gateList(d) : h('p', { class: 'muted', text: 'No gate recorded anything.' })));
   body.push(h('div', { class: 'sec' }, h('h4', { text: 'How loud' }), ladder(rung)));
   if (d.ruling?.trail.length) body.push(h('div', { class: 'sec' }, h('h4', { text: 'Ruling trail' }), h('ol', { class: 'trail' }, d.ruling.trail.map((t) => h('li', { text: plain(t) })))));
   if (d.corrections.length) body.push(h('div', { class: 'sec' }, h('h4', { text: 'Corrections by the checks' }),
