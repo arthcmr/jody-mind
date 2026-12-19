@@ -2,7 +2,7 @@
 
 Living documentation for humans and AI agents. When you add, change, or remove a feature, update this file in the same change; a stale map is a bug.
 
-Last checked against the code: 2026-12-18 (PT).
+Last checked against the code: 2026-12-19 (PT) for `src/types/board.ts` (MD-23); everything else 2026-12-18 (PT). Hosted by jody-app behind its `mind.on` switch since 2026-12-19: see `docs/INTEGRATION.md` section 0.
 
 ## 1. Product overview
 
@@ -39,7 +39,7 @@ Each area is one folder under `src/`. "Writes" lists the store kinds it puts int
 
 Files: `board.ts`, `world.ts`, `move.ts`, `judge.ts`. All re-exported from `src/index.ts`.
 
-- `board.ts`: `Rect`, `ParentRef`, `SourceRef`, `JodyMeta`, `Item`, `Op`, `Txn`, `ZoneName`, `BoardSnapshot` (a structural mirror of the kit), `isJodys(item)` (made by Jody), `textOf(item)` (the words a person reads on an item).
+- `board.ts`: `Rect`, `ParentRef`, `GlueRef`, `DockRef`, `TabRef`, `SourceRef`, `JodyMeta`, `Item`, `Op`, `Txn`, `ZoneName`, `BoardSnapshot` (a structural mirror of the kit, in step with it since 2026-12-19, MD-23: no `rot`; `glue`, `dock`, `tab`, `sized`; a `slot` may be a number; jody-app's `scripts/check-board-types.mjs` fails when the two drift), `isJodys(item)` (made by Jody), `textOf(item)` (the words a person reads on an item).
 - `world.ts`: `Person`, `Role`, `CalEvent`, `Attendee`, `MailMessage`, `ChatMessage`, `BoardSignal`, `BoardSignalKind`, `Signal` (six kinds: mail, calendar, chat, board, ask, insight), `Insight`, `ThreadState`, `ThreadSummary`.
 - `move.ts`: `MoveKind` (13 kinds), `JUDGE_MOVE_KINDS` (the 12 the judge may pick), `Anchor`, `Words`, `Payloads`, `Move`, `MoveDraft`, `Correction`, `Presence`, `Compiled`, `JournalEntry`, `Rung`, `Reversibility`, `Autonomy`.
 - `judge.ts`: `Verdict`, `Ruling`, `Situation`, `SituationInput`, `Budgets`, `WakeUpRule`, `Attention`, `StyleProfile`, `Stakes`, `NeedsThem`, `Sure`, `Action`, `CanWait`.

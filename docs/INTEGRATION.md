@@ -1,8 +1,36 @@
 # Jody mind: Integration
 
-How to plug jody-mind into jody-app later, without having changed it. Written 2026-12-18 (PT).
+How jody-mind plugs into jody-app. Written 2026-12-18 (PT) as a plan, before any host existed; section 0 and the second half of section 10 were added on 2026-12-19 (PT), when jody-app wired it in behind its `mind.on` switch.
 
 Sources: `Intelligence3/docs/inventory/jody-app.md` and `jody-kit.md` (cited as "the inventory"), `Intelligence3/docs/EXPRESSION_LAYER_SPEC.md`, and, where marked, a read only look at `jody-app/shared/google/gcal.js`. Anything the inventory does not confirm is marked "(unverified)". All app paths are relative to `jody-app/` and all kit paths to `jody-kit/`.
+
+## 0. Status: wired into jody-app on 2026-12-19 (PT), behind a switch
+
+jody-app now hosts this package behind its `mind.on` switch (off by default). The record is in jody-app: `docs/DECISIONS.md` D-130 to D-139, `docs/ARCHITECTURE.md` section 4a, `docs/SECURITY.md` section 6a. Sections 1 to 9 and 11 to 13 below were written before that and describe the plan; this section says what was built. App paths are relative to `jody-app/`.
+
+| Port or hook | Built in the app | State |
+| :-- | :-- | :-- |
+| Where it runs | `extension/src/offscreen/mind.js` loads `extension/src/mind/host.js` (`createMindHost`) with a dynamic import on first use | Wired |
+| Clock | `Date.now` in the host | Wired |
+| BoardPort | `extension/src/mind/boardPort.js`: a mirror of the stored records, read through the kit's legacy codec and `shape.js`; `apply` clamps, converts and delivers one transaction to the app's store (the tab in front) or to IndexedDB (no tab) | Wired, with the limits in section 10 |
+| CalendarPort | `calendarPort.js` over `gcal.listEvents` | Partial (gap 1) |
+| MailPort | `mailPort.js` over `gmail.listRecent` and `gmail.getThread` | `threadState` complete; `recent` partial (gap 9) |
+| PeoplePort | `peoplePort.js`: the person only | Gap 10 |
+| AttentionPort | `attentionPort.js`, fed by the new tab | Partial (gap 11) |
+| DerivedStore | `derivedStore.js`: its own IndexedDB database, 30 day ceiling, `forget(source)` on Google disconnect | Wired (gap 6 closed) |
+| ModelPort | `modelPort.js`: `createOpenRouter({ apiKey: fn, onUsage })`, the app's key store, usage rows and daily cap; absent with no OpenRouter key | Wired; `verifyLanes()` not run yet |
+| `tick()` | the worker's one-minute alarm | Wired |
+| `scan()` | every 30 minutes from the host | Wired |
+| Mail and calendar signals | the host polls every 5 minutes and feeds what is new (`created`, `starting`, new mail) | Partial: no `updated`, `cancelled` or `ended` (gap 1) |
+| Board signals | the new tab diffs its store: `created`, `edited`, `removed`, `answered` | Partial (gap 2 closed for these four; the rest of section 11 is not sent) |
+| `resolve`, `undo` | `mind.resolve` from the proposal's answer; `mind.undo` when the app's own undo takes a move back | Wired |
+| Outcomes | accepted, declined, undone, removed, answered through the mind; `ignored` written by the host to `mind.ledgers` when a proposal runs out | Wired |
+| `presence` | the bubble line and the notification are played | Partial: no cursor, glide, undo toast or off-screen count |
+| `action` | never run; counted | Gap 3 |
+| `ask()` and `handed_to_jody` | not called: typed asks still go to the app's runtime | Not wired |
+| `applyLearning` | runs inside `tick()` once a day, as the package already does | Wired |
+
+The host does not trust the package's autonomy: every transaction passes the app's own "writes ask first" check (`extension/src/mind/clamp.js`) before it touches the board, and what must ask is shown as a proposal built by the host.
 
 ## 1. Where it plugs in
 
@@ -79,7 +107,23 @@ The host passes `createOpenRouter({ apiKey })` from `jody-mind/openrouter`.
 3. **Gmail has no send or draft tool** (inventory). The mind's `act()` emits an action event, so a "Draft it" chip needs a host tool that does not exist yet.
 4. **The two board write paths** (inventory gap 4) must be one before the mind applies transactions.
 5. **Policy not enforced** (inventory gap 10): `max_unrequested_widgets_per_day` has no code behind it. The mind has its own budgets, so this is only a risk of two budgets disagreeing.
-6. **No store with time to live** (section 8).
+6. **No store with time to live** (section 8). Closed on 2026-12-19: the app has `extension/src/mind/derivedStore.js`.
+
+**Found while wiring the app (2026-12-19). Each is what the app passes today and what it would need:**
+
+1a. **Gap 1 still stands, and it shapes the signals.** The calendar adapter passes title, times, attendees (name, response, `self` from the signed-in address), description, attachment names, `focus` and `personal`. It omits `by_self`, `recurring_id`, `updated_at`, the attendee `organizer` flag, `out_of_office` and `working_location`, and it never sees a cancelled or declined event. The host therefore cannot send `updated`, `cancelled` or `ended`, and it treats its first look at the calendar as a baseline (an old event cannot be told from a new one without a changed-at time). Needed in the app: `recurringEventId`, `eventType`, `updated` and `creator` in the request's field list, cancelled and declined events kept behind a flag, and the fields passed through `normalizeEvent`.
+2a. **Gap 2 is closed for four kinds only.** The new tab sends `created`, `edited` (text changed), `removed` and `answered`. Not sent: `moved_to_zone`, `opened`, `kept`, `marked_wrong`, `handed_to_jody`, `sent_*`, `autonomy_changed`, `linked`, `ticked`, `grouped`. Needed: the app's gesture code naming these (the kit's K9).
+4a. **Gap 4, the two write paths, is bridged, not removed.** A move is applied by the new tab in front through the app's store, or written by the offscreen document when no tab is in front. Both use one adapter and one codec. A move that lands with no tab in front is not on the app's undo stack.
+7a. **The board cannot draw four things the package emits.** A `proposal` is shown as a Jody sticky with a "Yes, do it" / "Not now" sticker, beside the card it is about (no ghost, arrow or strike: K2). A `prepare` lands as a note with the task's title (no result card, no send row). A `refresh` is dropped (widget data is not on the card). `faded` is stored but not drawn. Needed: K1, K2 and K10, and the kit's card types for results.
+9. **`MailPort.recent` misses two kinds of thread.** The app's `gmail.listRecent` leaves out bulk mail and threads where the person spoke last, so detectors for "waiting on someone else" see nothing, and `bulk` and `last_from_self` are always false. Message text and `list_unsubscribe` and `auto_reply` are not passed (the list has headers only), so the noise gate works from labels and addresses. Needed: a second listing without those filters, with the flags kept.
+10. **No org map.** `PeoplePort` returns the person, with role `self`, and nobody else: the app has no relationship roles or owned areas. Every sender is `unknown`, so the code judge treats all mail as low stakes and `ownerOf` never matches. Needed: an org map in the app with `role`, `owns` and `confirmed` (the `map_gaps` detector can fill it by asking once it can be stored).
+11. **Attention is the new tab only.** `tab_in_front`, `last_seen_at`, `front_since` and the view are real. `typing_to_jody` and `meeting_tab_in_front` are always false. Needed: the Jody bar reporting focus, and an owner's decision on using the `tabs` permission for a meeting tab.
+12. **Ids are per process.** `newId` counts from 1 in every process (`it_1`, `mv_1`, `case_1`). The app's offscreen document restarts, so a fresh process would reuse ids that are on the board and in the journal. The host works around it by calling `newId` until the counter is past the highest id it has stored. Needed here: let `createMind` take an id source, or a prefix per session.
+13. **No way to say an outcome was "ignored".** `OutcomeKind` has `ignored` and learning counts it, but no signal or method records it. The host writes it straight to `mind.ledgers.outcome` when a proposal passes its `expires_at` unanswered. Needed here: an `ignored` board signal, or the tidy step recording it.
+14. **A host cannot see a move before it is compiled.** `ports.board.apply` receives ops, and the move arrives a moment later in the `presence` event. The app's clamp therefore works on ops, and the host attaches the move's id to a proposal it made after the fact. Needed here: pass the move (or its id) with the transaction.
+15. **One model provider.** The package has an OpenRouter client only. A person whose only key is for another provider gets the model-free mind. Needed: a second `ModelPort`, or the app's router behind the port.
+16. **Typed asks are not routed here.** The Jody bar still goes to the app's runtime, so `ask()`, the `answer` path and `handed_to_jody` are unused, and `instructed` moves never happen. Needed: an owner's decision on which Jody answers a typed ask.
+17. **The board watcher trusts an empty calendar.** `watchItem` says "Thursday 3:00 pm is free." whenever no event overlaps, including when no calendar is connected or the read failed and the host answered with no events. `config.access` is not consulted. The app works around it: with no calendar connected it does not send `created` or `edited` signals at all, and its calendar adapter fails by name instead of returning an empty list, so the step is skipped. Needed here: `watchItem` (and the calendar detectors) should stay quiet when `access.connected` lacks `calendar`, and `CalendarPort` should have a way to say "unknown".
 
 **From the kit (`jody-kit`), from the inventory and `EXPRESSION_LAYER_SPEC.md` (the K list at about line 242):**
 

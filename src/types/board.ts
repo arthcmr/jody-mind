@@ -2,11 +2,26 @@
  * Board types. A structural mirror of the subset of `jody-kit/src/board/core/types.ts` the mind
  * needs, so a kit `Item`, `Op` and `Txn` are assignable here without importing the kit.
  * Keep this file in step with the kit; `docs/INTEGRATION.md` lists the mapping.
+ *
+ * Brought in step with the kit on 2026-12-19 (MD-23): `rot` is gone, `glue`, `dock`, `tab` and
+ * `sized` are here, and `ParentRef.slot` may be a number. The mind does not read the four new
+ * fields; they are mirrored so a kit item passes in whole and `applyOps` and `invertOps` carry
+ * them through untouched. The host (jody-app) has a type test that fails when the two drift.
  */
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
-export interface ParentRef { id: string; slot?: string; order?: number; free?: boolean }
+/** Parent and children relation. A numeric `slot` is a template frame or Kanban cell. */
+export interface ParentRef { id: string; slot?: string | number; order?: number; free?: boolean }
+
+/** Peer relation: cards linked side by side as one group. Mirrored, not read by the mind. */
+export interface GlueRef { g: string; ax: 'row' | 'col'; cross?: boolean }
+
+/** A card docked to a sidebar, in screen space. Mirrored, not read by the mind. */
+export interface DockRef { side: 'left' | 'right'; col: number; row: number; w: number; h?: number; prevView?: string }
+
+/** A card shown as a tab of another. Mirrored, not read by the mind. */
+export interface TabRef { host: string; index: number; active?: boolean }
 
 /** What a source is, in plain words, so a person can check where a claim came from. */
 export interface SourceRef {
@@ -42,9 +57,13 @@ export interface Item<D = Record<string, unknown>> {
   y: number;
   w: number;
   h: number;
-  rot?: number;
   parent?: ParentRef;
+  glue?: GlueRef;
+  dock?: DockRef;
+  tab?: TabRef;
   fold?: boolean;
+  /** Dimensions the person set by hand. */
+  sized?: { w?: boolean; h?: boolean };
   locked?: boolean;
   hidden?: boolean;
   /** Who made it: 'you', 'jody', or a name. */

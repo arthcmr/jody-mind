@@ -1,12 +1,12 @@
 # Jody mind: CLAUDE.md
 
-Status: **building**. The core is built and tested. It is not yet integrated into any host. Last checked 2026-12-18 (PT): 22 test files, 1298 tests, all passing; 90 scenario records, 64 pass, 0 fail, 26 skipped on purpose.
+Status: **building**. The core is built and tested. It is wired into jody-app behind that app's `mind.on` switch, off by default (2026-12-19 PT; see `docs/INTEGRATION.md` section 0 for what is wired and what is still a gap). Last checked 2026-12-18 (PT): 22 test files, 1298 tests, all passing; 90 scenario records, 64 pass, 0 fail, 26 skipped on purpose.
 
 ## 1. What this is
 
 jody-mind is the mind of Jody, a chief of staff that lives on a person's planning board. It reads what happens (mail, calendar, chat, gestures on the board, things the person types), decides whether anything needs saying, and if so makes one typed, checked, reversible change on the board. Its output is a "move", not chat text. It is pure TypeScript: no screen, no network, no storage of its own. A host gives it ports (a clock, the board, the calendar, mail, people, attention, a store, and a model) and it does the thinking.
 
-jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is the host: the browser extension that owns Google access, storage and the person's keys. This package plugs into the app through ports. It does not import either one and never edits them. The kit's `Item`, `Op` and `Txn` types are mirrored in `src/types/board.ts` so a kit board can be passed in as is.
+jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is the host: the browser extension that owns Google access, storage and the person's keys. This package plugs into the app through ports. It does not import either one and never edits them. The kit's `Item`, `Op` and `Txn` types are mirrored in `src/types/board.ts` so a kit board can be passed in as is. The mirror was brought in step with the kit on 2026-12-19 (MD-23), and jody-app has a type check that fails when the two drift.
 
 ## 2. Doc map
 
