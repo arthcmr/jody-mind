@@ -39,3 +39,4 @@ export { wordCount, truncateWords, overlap, newId, resetIds } from './util/text.
 export * from './learn/index.js';
 export { DEFAULT_DETECTORS } from './detectors/index.js';
 export * as detectors from './detectors/index.js';
+export { BUILD_VERSION } from './version.js';
