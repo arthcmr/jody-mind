@@ -22,7 +22,7 @@ What the mind does, feature by feature, as it is in the code on 2026-12-19 (PT) 
 | `page` | A longer document, in Jody's folder. |
 | `say` | One line in Jody's bubble, with chips for items. |
 | `notify` | A notification that opens an item. |
-| `widget` | Adds a widget from the catalog. Asked for, it is added with an Undo toast; otherwise it is a ghost proposal. See section 14. |
+| `widget` | Adds a widget from the catalog. Always added, with an Undo toast. Asked for, it has no note; not asked for, it comes with a note on it, and one undo takes both back. See section 14. |
 | `retire` | Fades Jody's own item, then removes it on the next pass. |
 
 **Behaviors**
@@ -32,7 +32,7 @@ What the mind does, feature by feature, as it is in the code on 2026-12-19 (PT) 
 - Everything off screen adds to a count (`off_screen`) instead of moving the cursor.
 - An automatic `act`, or an automatic move that is not purely Jody's own (reversibility other than `own`), gets an Undo toast (8 seconds by default, `toast_ms`).
 
-**Acceptance:** `tests/compile.test.ts`, `tests/ops.test.ts`; the `widget` kind: `tests/widget-moves.test.ts` (round trip with undo, ghost and accept).
+**Acceptance:** `tests/compile.test.ts`, `tests/ops.test.ts`; the `widget` kind: `tests/widget-moves.test.ts` (round trip with undo, the note on an unasked widget).
 
 ## 2. Validators M1 to M16
 
@@ -54,7 +54,7 @@ What the mind does, feature by feature, as it is in the code on 2026-12-19 (PT) 
 | M12 | The payload has the shape its kind needs | Blocks empty prepares, proposals, pages and wordless notes |
 | M13 | A list has three to five items | Fewer is a sentence; more is a page |
 | M14 | A widget comes from the catalog | Blocks a key that is not in the catalog, was not on this turn's shortlist (unless asked for), needs a connection that is missing, or has params that do not fit. A singleton already on the board: blocked, or, when asked for, an `act` that brings it into view. Unknown params are dropped. |
-| M15 | The widget budget | An unasked widget past one a day, or with a proposal of Jody's unanswered, is dropped below rung 2 and held at rung 2 or more (to tomorrow's brief when the day's one is spent) |
+| M15 | The widget budget | An unasked widget past one a day, or while a proposal of Jody's is unanswered, is dropped below rung 2 and held at rung 2 or more (to tomorrow's brief when the day's one is spent) |
 | M16 | A refresh has the shape its card accepts | Blocks a refresh of a widget with no `accepts` in its card, or one not in the catalog, or data that does not fit. Unknown keys are dropped with a correction; text over 40 words is trimmed. Without a catalog a refresh is unchecked, as before. |
 
 M2 also lets a widget of the person's be refreshed with data (the widget doing its job) while moving, resizing or removing it stays a proposal. M11 folds a full board into the brief widget only when the brief takes lines (key `brief` or `morning_brief`).
@@ -237,12 +237,12 @@ M2 also lets a widget of the person's be refreshed with data (the widget doing i
 | Catalog cards | Each card is checked once per catalog version; a bad or duplicate card is skipped with a trace; a failing port reads as empty; unknown tags are dropped | `tests/catalog.test.ts` (`checkCard`, `createCatalog`) |
 | Needs by alias | `gcal` is met by `gcal`, `calendar` or `google`, and likewise for `gmail` and `gdrive` | `tests/catalog.test.ts` (`needMet and missingNeeds`) |
 | Reading the board | Each widget on the board is listed with its name, whether it is in view, its digest text and state; up to four lines and about 120 tokens go to the Judge, in view first | `tests/widget-mind.test.ts` (`widgetReadings`, `describeWidgets`) |
-| The shortlist | Five cards at most, in a fixed order, from the tags of the moment; left out: a singleton already on the board, a missing connection, a key the person removed, declined or added themselves; 60 cards give the same five twice | `tests/catalog.test.ts` (`shortlistWidgets`, at size), WG-12 |
+| The shortlist | Five cards at most, in a fixed order, from the tags of the moment; left out: a singleton already on the board, a missing connection, a key the person removed, undid or added themselves; 60 cards give the same five twice | `tests/catalog.test.ts` (`shortlistWidgets`, at size), WG-12 |
 | Judge choice | The Judge sees "Could add" lines and may answer `widget_new:<key>`; an unknown key is no move and no error | `tests/widget-mind.test.ts` (`judgeRequest`, `parseVerdict`), WG-10 |
-| Offering a widget | A renewal case with the pipeline card in the catalog gives one ghost proposal near the case, with a line of 25 words at most | `tests/widget-mind.test.ts`, WG-1 |
-| Asking for a widget | "Add the hiring widget" adds it at once with undo; if it is there it is brought into view; with a missing connection Jody says so | `tests/widget-mind.test.ts`, WG-3, WG-4 |
-| Not offered again | A removed or declined key rests 30 days; a key the person added is never offered; a card that needs a missing connection is not offered | `tests/widget-mind.test.ts`, WG-2, WG-5 |
-| The budget | One unasked widget a day, and none while a proposal is waiting | `tests/widget-moves.test.ts` (M15), WG-6, WG-14 |
+| Adding a widget unasked | A renewal case with the pipeline card in the catalog gives one widget near the case, added at once with a note on it (12 words at most, a child of the widget). One undo takes both back and rests the key 30 days | `tests/widget-mind.test.ts`, `tests/widget-moves.test.ts`, WG-1 |
+| Asking for a widget | "Add the hiring widget" adds it at once with undo and no note; if it is there it is brought into view; with a missing connection Jody says so | `tests/widget-mind.test.ts`, WG-3, WG-4 |
+| Not offered again | A key the person removed, or undid, rests 30 days; a key the person added is never offered; a card that needs a missing connection is not offered | `tests/widget-mind.test.ts`, WG-2, WG-5 |
+| The budget | One unasked widget a day (an add counts), and none while a proposal of Jody's is waiting (a widget is no longer one) | `tests/widget-moves.test.ts` (M15), WG-6, WG-14 |
 | Refresh shape | A refresh sets only what the card accepts | `tests/widget-moves.test.ts` (M16), WG-8, WG-9 |
 | Their widgets stay theirs | Moving or removing the person's own widget is a proposal | `tests/widget-moves.test.ts` (M2), WG-13 |
 | Already shown | A fact a fresh widget in view already shows is not restated; a mail row gets a note on the widget | `tests/widget-mind.test.ts`, WG-7 |
@@ -250,4 +250,4 @@ M2 also lets a widget of the person's be refreshed with data (the widget doing i
 | Learning | Suggestions to stop offering a key or change a tag, for the owner to review | `tests/learn-widgets.test.ts` |
 | Placement | A widget lands beside its anchor item, inside its section, or with a zone anchor at the zone's edge (never inside a planning zone); with a zone anchor and no room near, it lands further out, off screen if it must | `tests/widget-moves.test.ts` (`widgetSpot`) |
 
-**Dashboard:** the `#/catalog` view shows the library, the shortlist for a chosen moment, a typed ask, a proposal with Accept and Not now, and the ledger (`scripts/e2e.mjs`).
+**Dashboard:** the `#/catalog` view shows the library, the shortlist for a chosen moment, a typed ask, a button that has Jody add one unasked (the widget and its note appear, with an Undo), and the ledger (`scripts/e2e.mjs`).

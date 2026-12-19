@@ -156,17 +156,21 @@ try {
   await page.click('#ask-submit');
   await page.waitForFunction(() => /already/i.test(document.querySelector('#ask-result')?.textContent ?? ''));
   check('asking twice adds no second one', (await page.locator('#catalog-board .world .item.widget').count()) === 1);
-  await page.click('#propose-one');
-  await page.waitForSelector('#catalog-board .item.proposal');
-  check('proposing shows a ghost with Accept and Not now', (await page.locator('#catalog-board .item.proposal button:has-text("Not now")').count()) === 1);
-  await page.click('#catalog-board .item.proposal button:has-text("Accept")');
+  await page.click('#add-unasked');
   await page.waitForFunction(() => document.querySelectorAll('#catalog-board .world .item.widget').length === 2);
-  check('accepting the ghost adds the widget', true);
+  check('adding one unasked puts the widget on the board with no ghost to answer', (await page.locator('#catalog-board .item.proposal').count()) === 0);
+  check('a note sits on the new widget', (await page.locator('#catalog-board .item.sticker.note').count()) === 1);
+  check('the note has 12 words or fewer', (await page.locator('#catalog-board .item.sticker.note .chip-text').textContent()).trim().split(/\s+/).length <= 12);
+  check('the result says both were added and offers Undo', /note/.test(await page.locator('#ask-result').textContent()) && (await page.locator('#catalog-undo').count()) === 1);
+  check('the ledger says it was added without being asked', /without being asked/.test(await page.locator('#widget-ledger').textContent()));
+  await shot(page, 'catalog');
+  await page.click('#catalog-undo');
+  await page.waitForFunction(() => document.querySelectorAll('#catalog-board .world .item.widget').length === 1);
+  check('Undo takes the widget and its note away', (await page.locator('#catalog-board .item.sticker.note').count()) === 0);
   check('the ledger lists what happened', (await page.locator('#widget-ledger li').count()) >= 2);
   check('the ledger shows the review section', (await page.locator('#widget-shifts').count()) === 1);
   await page.mouse.move(2, 2);
   await page.waitForFunction(() => document.querySelectorAll('.toast').length === 0 && !document.querySelector('.why-pop'), null, { timeout: 15000 });
-  await shot(page, 'catalog');
 
   console.log('Grounding');
   await go(page, '#/grounding', 'Grounding');

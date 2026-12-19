@@ -30,7 +30,7 @@ jody-app now hosts this package behind its `mind.on` switch (off by default). Th
 | `ask()` and `handed_to_jody` | not called: typed asks still go to the app's runtime | Not wired. So the typed "add the X widget" path (`widgetAsked`) cannot be reached in the app |
 | Widget catalog (Phase I) | `extension/src/mind/catalogPort.js`: a `CatalogPort` built from the active harness bundle, behind the app's switch `mind.widgets` (app decision D-140), on by default inside `mind.on`. The ten stock recipes have interim starting copy (`use_when`, `shows`) and tags in the adapter until the recipes carry `use_when`, `shows` and `tags` themselves; the app's recipe schema and the kit's recipe type now allow those optional fields | Wired behind `mind.widgets` |
 | Widget digests | `extension/src/mind/digest.js`: one digest per renderer from `widget_data`, put in `snapshot().digests` | Wired behind `mind.widgets`; computed in the app, not the kit (H4 as written) |
-| Widget creation | `apply` creates the widget for an `add` of type `widget`: a record like the app's own `addWidget`, then the app's refresh | Wired behind `mind.widgets` |
+| Widget creation | `apply` creates the widget for an `add` of type `widget`: a record like the app's own `addWidget`, then the app's refresh. Since 2026-12-19 (MD-33) an unasked widget also arrives with an `add` of a child note sticker (`parent: { id: <widget> }`) in the same transaction. Whether `apply` handles a child sticker on a widget was not checked here | Wired behind `mind.widgets` (the note is unchecked) |
 | `refresh_widget` action | the host refreshes the widget named in the `action` event (the mind emits it when a widget is pinned) | Wired behind `mind.widgets` |
 | `first_week_until` | not passed by the app, so the `first_week` tag never reaches the shortlist | Gap |
 | `applyLearning` | runs inside `tick()` once a day, as the package already does | Wired |
@@ -184,7 +184,7 @@ The host emits `{ kind: 'board', id, at, signal: { kind, at, item, jodys, detail
 | Link two items | `linked` | Ignored today (scenario IN-12) |
 | Tick or group items | `ticked`, `grouped` | Ignored today |
 | Add a widget by hand | `widget_added` (`detail.recipe`) | Their widget: the key is recorded as wanted and never offered. A Jody widget: nothing |
-| Remove a widget | `widget_removed` (`detail.recipe`, `detail.move` for a Jody widget) | A Jody widget: outcome removed, the key is not offered for 30 days. Their own: nothing. Either way a pin on it ends |
+| Remove a widget | `widget_removed` (`detail.recipe`, `detail.move` for a Jody widget) | A Jody widget (added asked or not): outcome removed, the key is not offered for 30 days. The note on it is a separate item the host removes with it; `mind.undo(move)` takes both. Their own: nothing. Either way a pin on it ends |
 | Pin a widget | `widget_pinned` (`detail.pinned: false` to unpin) | Never tidied away, listed first by `mind.refreshOrder()`, and a `refresh_widget` action event is emitted for the host to run |
 | Open a widget row | `widget_row_opened` (`detail.row`, `detail.recipe`) | Recorded; when a matter is about that row, its Jody move gets outcome opened |
 

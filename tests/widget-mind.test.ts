@@ -6,13 +6,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  JUDGE_SYSTEM, alreadyKnows, buildSituation, describeSituation, describeWidgets, judgeRequest, parseVerdict, rowShowing, sourceIds,
+  JUDGE_SYSTEM, alreadyKnows, applyOps, compile, buildSituation, describeSituation, describeWidgets, judgeRequest, parseVerdict, rowShowing, sourceIds,
   widgetReadings, type BoardSnapshot, type Item, type KnowsInput, type MindEvent, type Signal, type WidgetCard, type WidgetDigest,
 } from '../src/index.js';
 import { createScriptedModel } from '../src/sim/host.js';
 import { SIM_CATALOG, SIM_EXTRA_CARDS } from '../src/sim/catalog.js';
 import * as S from '../src/scenarios/types.js';
-import { HOUR, MIN, SELF, T0, attention, board, calSignal, event, item, mailSignal, sit, situationInput, widget } from './helpers.js';
+import { HOUR, MIN, SELF, T0, attention, board, calSignal, event, item, mailSignal, mv, sit, situationInput, widget, words as wordsOf } from './helpers.js';
 
 const CARDS: WidgetCard[] = [...SIM_CATALOG, ...SIM_EXTRA_CARDS];
 const digest = (text: string, over: Partial<WidgetDigest> = {}): WidgetDigest => ({ text, state: 'ok', fresh_at: T0 - 2 * MIN, ...over });
@@ -445,6 +445,7 @@ describe('with no catalog port', () => {
 });
 
 describe('a renewal and the pipeline widget (WG-1)', () => {
+  const notesOf = (r: Rig) => ofType(r, 'sticker').filter((i) => (i.data as { kind?: string }).kind === 'note');
   it('puts pipeline in the shortlist', async () => {
     const r = rig();
     const { d } = await renewal(r);
@@ -464,28 +465,41 @@ describe('a renewal and the pipeline widget (WG-1)', () => {
     expect(judge.messages[0]!.content).toContain('widget_new:pipeline');
     expect(judge.system).toBe(JUDGE_SYSTEM);
   });
-  it('one proposal item appears, and no widget yet', async () => {
+  it('the widget is added at once, with one note on it and no proposal', async () => {
     const r = rig();
     const { d } = await renewal(r);
     expect(d.outcome).toBe('delivered');
-    expect(ofType(r, 'proposal')).toHaveLength(1);
-    expect(widgetsOf(r)).toHaveLength(0);
+    expect(widgetsOf(r)).toHaveLength(1);
+    expect((widgetsOf(r)[0]!.data as { recipe: string }).recipe).toBe('pipeline');
+    expect(notesOf(r)).toHaveLength(1);
+    expect(ofType(r, 'proposal')).toHaveLength(0);
     expect(d.moves).toHaveLength(1);
-    expect(d.moves[0]).toMatchObject({ kind: 'widget', instructed: false, autonomy: 'suggest' });
+    expect(d.moves[0]).toMatchObject({ kind: 'widget', instructed: false, autonomy: 'auto' });
   });
-  it('its words are 25 at most', async () => {
+  it('the note is a child of the widget, 12 words at most, and made by Jody', async () => {
     const r = rig();
     await renewal(r);
-    const ghost = ofType(r, 'proposal')[0]!;
-    expect(words((ghost.data as { text?: string }).text)).toBeGreaterThan(0);
-    expect(words((ghost.data as { text?: string }).text)).toBeLessThanOrEqual(25);
+    const note = notesOf(r)[0]!;
+    const text = (note.data as { text?: string }).text;
+    expect(note.parent).toEqual({ id: widgetsOf(r)[0]!.id });
+    expect(note.by).toBe('jody');
+    expect(words(text)).toBeGreaterThan(0);
+    expect(words(text)).toBeLessThanOrEqual(12);
   });
-  it('is made by Jody and carries a reason', async () => {
+  it('the widget and its note are made by Jody, carry a reason and the same move', async () => {
     const r = rig();
-    await renewal(r);
-    const ghost = ofType(r, 'proposal')[0]!;
-    expect(ghost.by).toBe('jody');
-    expect(ghost.jody?.why).toBeTruthy();
+    const { d } = await renewal(r);
+    const w = widgetsOf(r)[0]!;
+    expect(w.by).toBe('jody');
+    expect(w.jody?.why).toBeTruthy();
+    expect(w.jody?.move).toBe(d.moves[0]!.id);
+    expect(notesOf(r)[0]!.jody?.move).toBe(d.moves[0]!.id);
+  });
+  it('the toast has an undo and says "Jody added a widget"', async () => {
+    const r = rig();
+    const { d } = await renewal(r);
+    const toast = d.presence.map((p) => p.toast).find(Boolean);
+    expect(toast).toMatchObject({ undo: true, title: 'Jody added a widget' });
   });
   it('sits near the case item when one exists', async () => {
     const r = rig();
@@ -500,40 +514,31 @@ describe('a renewal and the pipeline widget (WG-1)', () => {
     r.script[`${sig.id}:judge`] = WIDGET_VERDICT('pipeline');
     const d = await r.w.mind.ingest(sig);
     expect(d.moves[0]?.kind).toBe('widget');
-    const ghost = ofType(r, 'proposal')[0]!;
+    const added = widgetsOf(r)[0]!;
     const cx = (i: Item) => i.x + i.w / 2, cy = (i: Item) => i.y + i.h / 2;
-    const dist = Math.hypot(cx(ghost) - cx(caseItem), cy(ghost) - cy(caseItem));
+    const dist = Math.hypot(cx(added) - cx(caseItem), cy(added) - cy(caseItem));
     expect(dist).toBeLessThan(600);
     // Beside it, never on top of it.
-    const overlap = ghost.x < caseItem.x + caseItem.w && ghost.x + ghost.w > caseItem.x && ghost.y < caseItem.y + caseItem.h && ghost.y + ghost.h > caseItem.y;
+    const overlap = added.x < caseItem.x + caseItem.w && added.x + added.w > caseItem.x && added.y < caseItem.y + caseItem.h && added.y + added.h > caseItem.y;
     expect(overlap).toBe(false);
   });
-  it('accepting with mind.resolve adds the widget and removes the ghost', async () => {
+  it('the board lists the widget under its key', async () => {
     const r = rig();
     await renewal(r);
-    const ghost = ofType(r, 'proposal')[0]!;
-    expect(r.w.mind.resolve(ghost.id, true)).toBe(true);
-    expect(widgetsOf(r)).toHaveLength(1);
-    expect((widgetsOf(r)[0]!.data as { recipe: string }).recipe).toBe('pipeline');
-    expect(ofType(r, 'proposal')).toHaveLength(0);
     expect(r.w.host.board().widgets?.pipeline).toBe(widgetsOf(r)[0]!.id);
   });
-  it('declining adds nothing and removes the ghost', async () => {
-    const r = rig();
-    await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, false);
-    expect(widgetsOf(r)).toHaveLength(0);
-    expect(ofType(r, 'proposal')).toHaveLength(0);
-    expect(ledger(r)).toEqual(['proposed', 'declined']);
-  });
-  it('the ledger shows proposed then accepted', async () => {
+  it('the ledger says proposed, which now means "added without being asked"', async () => {
     const r = rig();
     await renewal(r);
     expect(ledger(r)).toEqual(['proposed']);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, true);
-    expect(ledger(r)).toEqual(['proposed', 'accepted']);
   });
-  it('the ledger keeps the context tags that matched when it was proposed', async () => {
+  it('a model-free typed request is the other case: the ledger says added and there is no note', async () => {
+    const r = rig({ model: false });
+    await r.w.mind.ask('add the pipeline widget');
+    expect(ledger(r)).toEqual(['added']);
+    expect(notesOf(r)).toHaveLength(0);
+  });
+  it('the ledger keeps the context tags that matched when it was added', async () => {
     const r = rig();
     await renewal(r);
     const e = r.w.mind.widgets.events().find((x) => x.event === 'proposed')!;
@@ -542,17 +547,59 @@ describe('a renewal and the pipeline widget (WG-1)', () => {
   it('the pipeline is not shortlisted again once it is on the board', async () => {
     const r = rig();
     await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, true);
     r.w.host.clock.advance(S.DAY);
     const { d } = await renewal(r, PLACE_VERDICT);
     expect(d.shortlist ?? []).not.toContain('pipeline');
   });
-  it('the widget move is journaled, so undo takes the ghost back', async () => {
+  it('the widget move is journaled: one undo takes the widget and its note back and restores the board exactly', async () => {
+    const r = rig();
+    const before = r.w.host.board();
+    const { d } = await renewal(r, WIDGET_VERDICT('pipeline'));
+    // The case note of a first mail is not part of this move, so compare against the board just before it.
+    expect(widgetsOf(r)).toHaveLength(1);
+    const mid = r.w.host.board();
+    expect(r.w.mind.undo(d.moves[0]!.id)).toBe(true);
+    expect(widgetsOf(r)).toHaveLength(0);
+    expect(notesOf(r)).toHaveLength(0);
+    expect(ofType(r, 'proposal')).toHaveLength(0);
+    expect(Object.keys(r.w.host.board().items).sort()).toEqual(Object.keys(before.items).sort());
+    expect(mid.items).not.toEqual(before.items);
+    expect(ledger(r)).toEqual(['proposed', 'removed']);
+  });
+  it('undo is a no for pipeline for 30 days, and it is open again after', async () => {
     const r = rig();
     const { d } = await renewal(r);
+    r.w.mind.undo(d.moves[0]!.id);
+    r.w.host.clock.advance(29 * S.DAY);
+    expect((await renewal(r)).d.shortlist ?? []).not.toContain('pipeline');
+    r.w.host.clock.advance(2 * S.DAY);
+    expect((await renewal(r)).d.shortlist).toContain('pipeline');
+  });
+  it('undo is counted as an outcome of the move', async () => {
+    const r = rig();
+    const { d } = await renewal(r);
+    r.w.mind.undo(d.moves[0]!.id);
+    expect(r.w.mind.ledgers.outcomes().some((o) => o.move_id === d.moves[0]!.id && o.outcome === 'undone')).toBe(true);
+  });
+  it('the round trip works in the data meta mode too: widget and note carry the meta in data, undo restores', async () => {
+    const r = rig({ config: { ...ACCESS, metaIn: 'data' } });
+    const { d } = await renewal(r);
+    const w = widgetsOf(r)[0]!;
+    const n = notesOf(r)[0]!;
+    expect(w.jody).toBeUndefined();
+    expect(n.jody).toBeUndefined();
+    expect((w.data as { jody?: { move: string } }).jody?.move).toBe(d.moves[0]!.id);
+    expect((n.data as { jody?: { move: string } }).jody?.move).toBe(d.moves[0]!.id);
+    expect(n.parent).toEqual({ id: w.id });
     expect(r.w.mind.undo(d.moves[0]!.id)).toBe(true);
-    expect(ofType(r, 'proposal')).toHaveLength(0);
-    expect(ledger(r)).toEqual(['proposed', 'removed']);
+    expect(widgetsOf(r)).toHaveLength(0);
+    expect(notesOf(r)).toHaveLength(0);
+  });
+  it('a first widget today is the day\'s budget: it counts as one', async () => {
+    const r = rig();
+    expect(r.w.mind.widgets.proposedToday(r.w.host.clock.now())).toBe(0);
+    await renewal(r);
+    expect(r.w.mind.widgets.proposedToday(r.w.host.clock.now())).toBe(1);
   });
 });
 
@@ -632,11 +679,10 @@ describe('after the person removed a Jody widget (WG-2)', () => {
   it('removing it is counted as an outcome of the move that added it', async () => {
     const r = rig();
     const { d } = await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, true);
     const widgetItem = widgetsOf(r)[0]!;
     await boardSignal(r, 'widget_removed', widgetItem.id, { jodys: true, detail: { recipe: 'pipeline', move: d.moves[0]!.id } });
     expect(r.w.mind.ledgers.outcomes().some((o) => o.move_id === d.moves[0]!.id && o.outcome === 'removed')).toBe(true);
-    expect(ledger(r)).toEqual(['proposed', 'accepted', 'removed']);
+    expect(ledger(r)).toEqual(['proposed', 'removed']);
   });
 });
 
@@ -679,10 +725,14 @@ describe('a card that needs a connection that is not there (WG-5)', () => {
 });
 
 describe('the daily budget and an unanswered proposal (WG-6, WG-14)', () => {
+  /** A proposal of Jody's that nobody has answered, made the way Jody makes one: by a propose move. */
+  const openProposal = (): Item => {
+    const c = compile(mv('propose', { anchor: { zone: 'now' }, words: wordsOf('Move this to now?'), payload: { change: [], preview: 'ghost', expires_at: S.TUE + 30 * S.DAY } }), board([]), { now: S.TUE });
+    return Object.values(applyOps(board([]), c.txn.ops).items).find((i) => i.type === 'proposal')!;
+  };
   it('a second uninstructed widget the same day is not offered', async () => {
     const r = rig();
     await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, true);
     r.w.host.clock.advance(HOUR);
     const { d } = await renewal(r, WIDGET_VERDICT('hiring_loop'), undefined, 'Redwood renewal hiring candidates');
     expect(d.shortlist ?? []).toEqual([]);
@@ -692,17 +742,24 @@ describe('the daily budget and an unanswered proposal (WG-6, WG-14)', () => {
   it('and a model that is forced to name one gets it held or dropped, never added', async () => {
     const r = rig();
     await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, true);
     r.w.host.clock.advance(HOUR);
     const { d } = await renewal(r, WIDGET_VERDICT('hiring_loop'));
     expect(['quiet', 'held', 'blocked']).toContain(d.outcome);
     expect(widgetsOf(r)).toHaveLength(1);
     expect(ofType(r, 'proposal')).toHaveLength(0);
   });
-  it('declining does not give the day its budget back', async () => {
+  it('the person keeping the widget is not needed: the budget is spent by the add itself', async () => {
     const r = rig();
     await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, false);
+    expect(r.w.mind.widgets.proposedToday(r.w.host.clock.now())).toBe(1);
+    r.w.host.clock.advance(HOUR);
+    const { d } = await renewal(r, PLACE_VERDICT);
+    expect(d.shortlist ?? []).toEqual([]);
+  });
+  it('undoing it does not give the day its budget back', async () => {
+    const r = rig();
+    const first = await renewal(r);
+    r.w.mind.undo(first.d.moves[0]!.id);
     r.w.host.clock.advance(HOUR);
     const { d } = await renewal(r, PLACE_VERDICT);
     expect(d.shortlist ?? []).toEqual([]);
@@ -710,26 +767,35 @@ describe('the daily budget and an unanswered proposal (WG-6, WG-14)', () => {
   it('the next day the budget is open again', async () => {
     const r = rig();
     await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, true);
     r.w.host.clock.advance(S.DAY);
     const { d } = await renewal(r, PLACE_VERDICT);
     expect(d.shortlist?.length ?? 0).toBeGreaterThan(0);
   });
-  it('an unanswered Jody proposal on the board means no uninstructed widget, even the next day', async () => {
+  it('a widget Jody added is not an unanswered proposal: the next day offers again with it still on the board', async () => {
     const r = rig();
     await renewal(r);
+    expect(widgetsOf(r)).toHaveLength(1);
+    r.w.host.clock.advance(S.DAY);
+    const { d } = await renewal(r, WIDGET_VERDICT('hiring_loop'), undefined, 'Redwood renewal hiring candidates');
+    expect(d.shortlist ?? []).toContain('hiring_loop');
+    expect(d.moves[0]?.kind).toBe('widget');
+    expect(widgetsOf(r)).toHaveLength(2);
+  });
+  it('an unanswered Jody proposal on the board means no uninstructed widget, even the next day', async () => {
+    const r = rig({ items: [openProposal()] });
     expect(ofType(r, 'proposal')).toHaveLength(1);
     r.w.host.clock.advance(S.DAY);
     const { d } = await renewal(r, WIDGET_VERDICT('hiring_loop'));
     expect(d.shortlist ?? []).toEqual([]);
     expect(d.moves).toHaveLength(0);
+    expect(widgetsOf(r)).toHaveLength(0);
     expect(ofType(r, 'proposal')).toHaveLength(1);
   });
   it('once the proposal is answered, the next day offers again', async () => {
-    const r = rig();
-    await renewal(r);
-    r.w.mind.resolve(ofType(r, 'proposal')[0]!.id, false);
+    const p = openProposal();
+    const r = rig({ items: [p] });
     r.w.host.clock.advance(S.DAY);
+    expect(r.w.mind.resolve(p.id, false)).toBe(true);
     const { d } = await renewal(r, PLACE_VERDICT);
     expect(d.shortlist?.length ?? 0).toBeGreaterThan(0);
   });

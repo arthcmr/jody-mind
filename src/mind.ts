@@ -310,8 +310,8 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       case 'act': return Array.isArray(p.ops) ? { ...base, kind, payload: p as unknown as Payloads['act'] } : null;
       case 'notify': return typeof p.open === 'string' ? { ...base, kind, anchor: { surface: 'notification' }, payload: p as unknown as Payloads['notify'] } : null;
       case 'retire': return Array.isArray(p.items) ? { ...base, kind, payload: p as unknown as Payloads['retire'] } : null;
-      // Asked for, a widget is added. Not asked for, it is offered. Code decides, never the model.
-      case 'widget': return typeof p.recipe === 'string' ? { ...base, kind, autonomy: o.instructed ? 'auto' : 'suggest', payload: p as unknown as Payloads['widget'] } : null;
+      // A widget is added, asked for or not (unasked: with a note, one a day). Code decides, never the model.
+      case 'widget': return typeof p.recipe === 'string' ? { ...base, kind, autonomy: 'auto', payload: p as unknown as Payloads['widget'] } : null;
     }
     return null;
   }
@@ -324,7 +324,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     return cs;
   }
 
-  /** A widget proposal was answered: the ledger keeps it by recipe key. */
+  /** What became of a widget Jody added (removed, undone, marked wrong): the ledger keeps it by recipe key. */
   function widgetOutcome(entry: { move_id: string; kind: MoveKind }, outcome: OutcomeKind, at: number): void {
     if (entry.kind !== 'widget') return;
     const key = widgets.keyOfMove(entry.move_id);
@@ -346,7 +346,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     if (m.kind === 'widget') {
       const tags = moveTags.get(m.id);
       moveTags.delete(m.id);
-      widgets.record({ at: now, key: m.payload.recipe, event: m.autonomy === 'auto' ? 'added' : 'proposed', move_id: m.id, ...(tags ? { tags } : {}) });
+      widgets.record({ at: now, key: m.payload.recipe, event: m.instructed ? 'added' : 'proposed', move_id: m.id, ...(tags ? { tags } : {}) });
     }
     d.moves.push(m);
     d.presence.push(c.presence);
@@ -688,7 +688,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
         if (!g.jodys && key) {
           const s = await situationNow();
           widgets.record({ at: signal.at, key, event: 'wanted', tags: contextTags({ situation: s, first_week: firstWeek() }) });
-          step(d, 'widget', 'They added this widget themselves. Jody will not offer it.');
+          step(d, 'widget', 'They added this widget themselves. Jody will not add it.');
         }
       } else if (g.kind === 'widget_removed') {
         widgets.unpin(g.item);
@@ -697,7 +697,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
           widgets.record({ at: signal.at, key, event: 'removed', ...(moveId ? { move_id: moveId } : {}) });
           const entry = moveId ? journal.get(moveId) : undefined;
           if (entry) recordOutcome(entry, 'removed', signal.at);
-          step(d, 'widget', 'They removed a widget Jody added. It is not offered again for 30 days.');
+          step(d, 'widget', 'They removed a widget Jody added. Jody will not add it again for 30 days.');
         } else step(d, 'widget', 'They removed their own widget. Nothing to learn.');
       } else if (g.kind === 'widget_pinned') {
         if (g.detail?.pinned === false) { widgets.unpin(g.item); step(d, 'widget', 'Unpinned.'); }

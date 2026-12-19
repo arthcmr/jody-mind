@@ -36,7 +36,7 @@ function ctx(o: CtxOpts = {}): ValidateContext {
 const check = (m: Move, o: CtxOpts = {}) => validate(m, ctx(o));
 const rules = (v: { corrections: { rule: string }[] }) => v.corrections.map((c) => c.rule);
 
-const wmv = (over: Record<string, unknown> = {}) => mv('widget', { anchor: { zone: 'now' }, autonomy: 'suggest', rung: 2, payload: { recipe: 'pipeline' }, ...over });
+const wmv = (over: Record<string, unknown> = {}) => mv('widget', { anchor: { zone: 'now' }, autonomy: 'auto', rung: 2, payload: { recipe: 'pipeline' }, ...over });
 const asked = (over: Record<string, unknown> = {}) => wmv({ instructed: true, autonomy: 'auto', rung: 1, ...over });
 
 const hit = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -218,83 +218,125 @@ describe('compile a widget move', () => {
     });
   });
 
-  describe('uninstructed (autonomy suggest)', () => {
-    it('is one add op of a proposal item, not a widget', () => {
+  describe('uninstructed (added with a note)', () => {
+    const LINE = 'Deals by stage fits this renewal.';
+    const noteOf = (ops: Op[]) => ops.filter((o): o is Extract<Op, { op: 'add' }> => o.op === 'add').map((o) => o.item).find((i) => i.type === 'sticker')!;
+    const unasked = (over: Record<string, unknown> = {}) => wmv({ words: words(LINE), ...over });
+
+    it('is two adds: the widget, then a note on it. There is no proposal', () => {
+      const c = run(unasked());
+      expect(c.txn.ops.map((o) => o.op)).toEqual(['add', 'add']);
+      const types = c.txn.ops.map((o) => (o as Extract<Op, { op: 'add' }>).item.type);
+      expect(types).toEqual(['widget', 'sticker']);
+      expect(Object.values(applyOps(B(), c.txn.ops).items).some((i) => i.type === 'proposal')).toBe(false);
+      expect(c.created).toHaveLength(2);
+    });
+    it('the widget is the same as an asked one: Jody\'s, at the card size, with its recipe', () => {
+      const w = addOf(run(unasked()).txn.ops);
+      expect(w).toMatchObject({ type: 'widget', by: 'jody', born: T0, w: 360, h: 300 });
+      expect((w.data as { recipe: string }).recipe).toBe('pipeline');
+    });
+    it('the note is a child of the widget, made by Jody, with the line as its text', () => {
+      const c = run(unasked());
+      const w = addOf(c.txn.ops);
+      const n = noteOf(c.txn.ops);
+      expect(n.parent).toEqual({ id: w.id });
+      expect(n.by).toBe('jody');
+      expect(n.data).toMatchObject({ kind: 'note', text: LINE, noteMode: 'always' });
+    });
+    it('the note is 12 words at most, even when the line is longer', () => {
+      const long = 'Deals by stage fits this renewal because three other deals at Redwood are open this month and Thursday is close.';
+      expect(wordCount(long)).toBeGreaterThan(CAPS.note);
+      const n = noteOf(run(unasked({ words: words(long) })).txn.ops);
+      expect(wordCount((n.data as { text: string }).text)).toBeLessThanOrEqual(CAPS.note);
+      expect(wordCount((n.data as { text: string }).text)).toBeGreaterThan(0);
+    });
+    it('the note carries the move\'s meta, in either meta mode', () => {
+      const m = unasked({ case_id: 'case1' });
+      const n = noteOf(run(m).txn.ops);
+      expect(n.jody).toMatchObject({ move: m.id, case: 'case1' });
+      const d = noteOf(run(m, B(), { metaIn: 'data' }).txn.ops);
+      expect(d.jody).toBeUndefined();
+      expect((d.data as { jody?: { move: string } }).jody?.move).toBe(m.id);
+    });
+    it('the widget and the note carry the same move id', () => {
+      const c = run(unasked());
+      expect(metaOf(addOf(c.txn.ops))!.move).toBe(metaOf(noteOf(c.txn.ops))!.move);
+    });
+    it('with no words there is no note: only the widget', () => {
       const c = run(wmv());
       expect(c.txn.ops).toHaveLength(1);
-      const ghost = addOf(c.txn.ops);
-      expect(ghost.type).toBe('proposal');
-      expect(ghost.by).toBe('jody');
-      expect(Object.values(applyOps(B(), c.txn.ops).items).some((i) => i.type === 'widget')).toBe(false);
+      expect(addOf(c.txn.ops).type).toBe('widget');
     });
-    it('its meta says proposed and holds the add of the widget', () => {
-      const m = wmv({ payload: { recipe: 'pipeline', params: { account: 'work' } } });
-      const ghost = addOf(run(m).txn.ops);
-      const meta = metaOf(ghost)!;
-      expect(meta.state).toBe('proposed');
-      expect(meta.change).toHaveLength(1);
-      const change = meta.change![0] as Extract<Op, { op: 'add' }>;
-      expect(change.op).toBe('add');
-      expect(change.item).toMatchObject({ type: 'widget', by: 'jody' });
-      expect((change.item.data as { recipe: string; params: unknown })).toMatchObject({ recipe: 'pipeline', params: { account: 'work' } });
+    // CORE: compile.ts (case 'widget') tests `text` for truthiness, so words that are only spaces make an empty note.
+    it('words that are only spaces are no words: no note', () => {
+      expect(run(unasked({ words: words('   ') })).txn.ops).toHaveLength(1);
     });
-    it('the ghost sits where the widget would go, at its size', () => {
-      const ghost = addOf(run(wmv()).txn.ops);
-      const meta = metaOf(ghost)!;
-      const w = (meta.change![0] as Extract<Op, { op: 'add' }>).item;
-      expect({ x: ghost.x, y: ghost.y, w: ghost.w, h: ghost.h }).toEqual({ x: w.x, y: w.y, w: w.w, h: w.h });
-      expect(w).toMatchObject({ w: 360, h: 300 });
+    it('an asked-for widget has no note, even with words', () => {
+      const c = run(asked({ words: words('Pipeline is on the board.') }));
+      expect(c.txn.ops).toHaveLength(1);
+      expect(c.created).toHaveLength(1);
     });
-    it('shows the card\'s name and the line it was given', () => {
-      const ghost = addOf(run(wmv({ words: words('Deals by stage fits this renewal.') })).txn.ops);
-      expect(ghost.data).toMatchObject({ text: 'Deals by stage fits this renewal.', title: 'Pipeline', widget: 'pipeline' });
+    it('has an undo toast titled "Jody added a widget", not the note\'s words', () => {
+      const t = run(unasked()).presence.toast;
+      expect(t).toMatchObject({ undo: true, title: 'Jody added a widget' });
     });
-    it('has no toast: it waits for a tap', () => {
-      expect(run(wmv()).presence.toast).toBeUndefined();
+    it('an asked-for widget with no words has the same plain toast title', () => {
+      expect(run(asked()).presence.toast?.title).toBe('Jody added a widget');
     });
-    it('accepting adds the widget and removes the ghost', () => {
-      const b = B();
-      const c = run(wmv(), b);
-      const withGhost = applyOps(b, c.txn.ops);
-      const ghostId = c.created[0]!;
-      const ops = resolveProposal(withGhost, ghostId, true);
-      expect(ops).toHaveLength(2);
-      const done = applyOps(withGhost, ops);
-      expect(done.items[ghostId]).toBeUndefined();
-      const widgets = Object.values(done.items).filter((i) => i.type === 'widget');
-      expect(widgets).toHaveLength(1);
-      expect(widgets[0]).toMatchObject({ by: 'jody' });
-      expect((widgets[0]!.data as { recipe: string }).recipe).toBe('pipeline');
+    it('the transaction is labelled "Jody added a widget", asked or not', () => {
+      expect(run(unasked()).txn.label).toBe('Jody added a widget');
+      expect(run(asked()).txn.label).toBe('Jody added a widget');
     });
-    it('declining only removes the ghost', () => {
-      const b = B();
-      const c = run(wmv(), b);
-      const withGhost = applyOps(b, c.txn.ops);
-      const done = applyOps(withGhost, resolveProposal(withGhost, c.created[0]!, false));
-      expect(sameBoard(done, b)).toBe(true);
-    });
-    it('works in the data meta mode too', () => {
-      const b = B();
-      const c = run(wmv(), b, { metaIn: 'data' });
-      const withGhost = applyOps(b, c.txn.ops);
-      const done = applyOps(withGhost, resolveProposal(withGhost, c.created[0]!, true, 'data'));
-      expect(Object.values(done.items).filter((i) => i.type === 'widget')).toHaveLength(1);
-    });
-    it('is undoable: applying and then the inverse restores the board exactly', () => {
-      for (const metaIn of ['item', 'data'] as const) {
-        const b = B();
-        const c = run(wmv(), b, { metaIn });
-        const after = applyOps(b, c.txn.ops);
-        expect(sameBoard(after, b)).toBe(false);
-        expect(sameBoard(applyOps(after, c.inverse.ops), b)).toBe(true);
+    it('has no change to hold, no expiry and no ghost anywhere', () => {
+      const c = run(unasked());
+      for (const o of c.txn.ops) {
+        const it = (o as Extract<Op, { op: 'add' }>).item;
+        expect(metaOf(it)?.change).toBeUndefined();
+        expect(metaOf(it)?.expires_at).toBeUndefined();
+        expect(metaOf(it)?.state).toBeUndefined();
       }
     });
-    it('counts a ghost that lands off screen in off_screen', () => {
-      const cover = item('big', { x: 0, y: -400, w: 1320, h: 1400 });
-      expect(run(wmv(), board([cover])).presence.off_screen).toBe(1);
+    it('the note sits on the widget\'s top right corner', () => {
+      const c = run(unasked());
+      const w = addOf(c.txn.ops);
+      const n = noteOf(c.txn.ops);
+      expect(n.x).toBe(w.x + w.w - 28);
+      expect(n.y).toBe(w.y - 20);
     });
-    it('the proposal carries an expiry in the future', () => {
-      expect(metaOf(addOf(run(wmv()).txn.ops))!.expires_at).toBeGreaterThan(T0);
+    it('the cursor goes to the widget first when it is in view', () => {
+      const c = run(unasked());
+      expect(c.presence.cursor[0]).toEqual({ to: { item: c.created[0] } });
+      expect(c.presence.off_screen).toBe(0);
+    });
+    it('is undoable: applying and then the inverse takes both back and restores the board exactly', () => {
+      for (const metaIn of ['item', 'data'] as const) {
+        const b = B();
+        const c = run(unasked({ payload: { recipe: 'pipeline', params: { account: 'work' } } }), b, { metaIn });
+        const after = applyOps(b, c.txn.ops);
+        expect(Object.values(after.items).filter((i) => i.type === 'widget')).toHaveLength(1);
+        expect(Object.values(after.items).filter((i) => i.type === 'sticker')).toHaveLength(1);
+        const undone = applyOps(after, c.inverse.ops);
+        expect(Object.values(undone.items).some((i) => i.type === 'widget' || i.type === 'sticker')).toBe(false);
+        expect(sameBoard(undone, b)).toBe(true);
+      }
+    });
+    it('the inverse removes the note and the widget, nothing else', () => {
+      const c = run(unasked());
+      expect(c.inverse.ops.every((o) => o.op === 'remove')).toBe(true);
+      expect(c.inverse.ops.map((o) => (o as { id: string }).id).sort()).toEqual([...c.created].sort());
+    });
+    it('does not change the board it is given', () => {
+      const b = B();
+      const before = JSON.stringify(b);
+      run(unasked(), b);
+      expect(JSON.stringify(b)).toBe(before);
+    });
+    it('a landing off screen is counted in off_screen, with no cursor', () => {
+      const cover = item('big', { x: 0, y: -400, w: 1320, h: 1400 });
+      const c = run(unasked(), board([cover]));
+      expect(c.presence.off_screen).toBeGreaterThanOrEqual(1);
+      expect(c.presence.cursor).toEqual([]);
     });
   });
 });
@@ -461,8 +503,13 @@ describe('M14: the catalog', () => {
     it('instructed is auto, even when the move arrived as suggest', () => {
       expect(check(wmv({ instructed: true, rung: 1 })).move?.autonomy).toBe('auto');
     });
-    it('uninstructed is suggest, even when the move arrived as auto', () => {
-      expect(check(wmv({ autonomy: 'auto' })).move?.autonomy).toBe('suggest');
+    it('uninstructed is auto too: Jody adds it, with a note, even when the move arrived as suggest', () => {
+      expect(check(wmv({ autonomy: 'suggest' })).move?.autonomy).toBe('auto');
+      expect(check(wmv()).move?.autonomy).toBe('auto');
+    });
+    it('instructed or not, a widget is never a suggestion', () => {
+      for (const instructed of [true, false]) for (const autonomy of ['auto', 'suggest', 'ask'] as const)
+        expect(check(wmv({ instructed, autonomy })).move?.autonomy).toBe('auto');
     });
   });
 
@@ -529,10 +576,16 @@ describe('M15: the widget budget', () => {
     it('a proposal that is not Jody\'s does not count', () => {
       expect(check(wmv(), { board: board([proposal('g1', 'you')]) }).held).toBe(false);
     });
-    it('a ghost of Jody\'s own widget proposal counts', () => {
-      const ghost = compile(wmv(), board([]), { now: T0, card: cardInfo });
-      const b = applyOps(board([]), ghost.txn.ops);
+    it('a ghost made by one of Jody\'s own propose moves counts', () => {
+      const ghost = compile(mv('propose', { anchor: { item: 'u1' }, words: words('Move this to now?') }), board([item('u1')]), { now: T0 });
+      const b = applyOps(board([item('u1')]), ghost.txn.ops);
+      expect(Object.values(b.items).some((i) => i.type === 'proposal')).toBe(true);
       expect(check(wmv({ payload: { recipe: 'hiring_loop' } }), { board: b }).held).toBe(true);
+    });
+    it('a widget Jody added without being asked is not an unanswered proposal: the next one waits for the budget, not for it', () => {
+      const c = compile(wmv({ words: words('Deals by stage fits this renewal.') }), board([item('u1')]), { now: T0, card: cardInfo });
+      const b = applyOps(board([item('u1')]), c.txn.ops);
+      expect(check(wmv({ payload: { recipe: 'hiring_loop' } }), { board: b, proposed_today: 0 }).held).toBe(false);
     });
   });
 
@@ -829,9 +882,10 @@ describe('the mapping table: everything a hand can do', () => {
     expect(opKinds(c.txn.ops)).toEqual(['add']);
     expect((c.txn.ops[0] as Extract<Op, { op: 'add' }>).item.type).toBe('widget');
   });
-  it('Add a widget: uninstructed is a ghost', () => {
-    const { c } = run(wmv({ payload: { recipe: 'hiring_loop' } }));
-    expect((c.txn.ops[0] as Extract<Op, { op: 'add' }>).item.type).toBe('proposal');
+  it('Add a widget: uninstructed is an add of the widget and of a note on it', () => {
+    const { c } = run(wmv({ payload: { recipe: 'hiring_loop' }, words: words('Hiring fits this renewal.') }));
+    expect(opKinds(c.txn.ops)).toEqual(['add', 'add']);
+    expect(c.txn.ops.map((o) => (o as Extract<Op, { op: 'add' }>).item.type)).toEqual(['widget', 'sticker']);
   });
   it('Remove Jody\'s own stale things: retire fades first, then removes', () => {
     const { c, b } = run(mv('retire', { payload: { items: ['j1'] } }));

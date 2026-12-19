@@ -55,7 +55,7 @@ describe('empty and pure', () => {
 describe('stop_offering', () => {
   it('fires at four proposals with none accepted', () => {
     const s = run(many('today', 'a', 4, 'declined'));
-    expect(s).toEqual([{ kind: 'stop_offering', key: 'today', n: 4, why: 'Offered 4 times in 30 days and never accepted.' }]);
+    expect(s).toEqual([{ kind: 'stop_offering', key: 'today', n: 4, why: 'Added 4 times in 30 days and never kept.' }]);
   });
   it('does not fire at three proposals', () => {
     expect(run(many('today', 'a', 3, 'declined'))).toEqual([]);
@@ -63,7 +63,7 @@ describe('stop_offering', () => {
   it('fires when exactly a quarter were accepted', () => {
     const s = run([...many('today', 'a', 3, 'declined'), ...offer('today', 'ok', 2, 'accepted')]);
     expect(s).toHaveLength(1);
-    expect(s[0]).toMatchObject({ kind: 'stop_offering', key: 'today', n: 4, why: 'Offered 4 times in 30 days and accepted once.' });
+    expect(s[0]).toMatchObject({ kind: 'stop_offering', key: 'today', n: 4, why: 'Added 4 times in 30 days and kept once.' });
   });
   it('does not fire when a little over a quarter were accepted', () => {
     // 2 of 7 is 28.6 percent
@@ -71,7 +71,7 @@ describe('stop_offering', () => {
   });
   it('fires at 2 of 8 and says twice', () => {
     const s = run([...many('today', 'a', 6, 'declined'), ...many('today', 'ok', 2, 'accepted')]);
-    expect(s[0]).toMatchObject({ kind: 'stop_offering', n: 8, why: 'Offered 8 times in 30 days and accepted twice.' });
+    expect(s[0]).toMatchObject({ kind: 'stop_offering', n: 8, why: 'Added 8 times in 30 days and kept twice.' });
   });
   it('a removal without acceptance counts as not accepted', () => {
     expect(kinds(run(many('today', 'a', 4, 'removed')))).toEqual(['stop_offering']);
@@ -80,8 +80,8 @@ describe('stop_offering', () => {
     expect(kinds(run(many('today', 'a', 4, 'accepted_removed')))).toEqual(['stop_offering']);
     expect(run(many('today', 'a', 4, 'accepted'))).toEqual([]);
   });
-  it('a proposal with no answer older than 7 days counts as not accepted', () => {
-    expect(kinds(run(many('today', 'a', 4, null, undefined, 8)))).toEqual(['stop_offering']);
+  it('a widget still there after 7 days with nothing said counts as kept', () => {
+    expect(run(many('today', 'a', 4, null, undefined, 8))).toEqual([]);
   });
   it('a proposal with no answer within 7 days is left out', () => {
     expect(run(many('today', 'a', 4, null, undefined, 6))).toEqual([]);
@@ -128,7 +128,7 @@ describe('drop_tag', () => {
   ];
   it('fires at three proposals with the tag, none accepted, while others were accepted', () => {
     const s = run(base(3));
-    expect(s).toEqual([{ kind: 'drop_tag', key: 'today', tag: 'calendar', n: 3, why: 'Offered 3 times under calendar and never accepted, though other offers were.' }]);
+    expect(s).toEqual([{ kind: 'drop_tag', key: 'today', tag: 'calendar', n: 3, why: 'Added 3 times under calendar and never kept, though it was kept otherwise.' }]);
   });
   it('does not fire at two proposals with the tag', () => {
     expect(run(base(2))).toEqual([]);
@@ -224,5 +224,18 @@ describe('order and wording', () => {
   });
   it('ignores events from the future', () => {
     expect(run(many('today', 'a', 4, 'declined', undefined, -1))).toEqual([]);
+  });
+});
+
+describe('the rule changed on 2026-12-19: Jody adds an unrequested widget with a note, there is no accept', () => {
+  // CORE: src/learn/widgets.ts counts a widget as kept only when an 'accepted' event exists, and nothing can write one
+  // for a widget any more (src/mind.ts widgetOutcome fires it only from mind.resolve). Every key added four times
+  // and never removed would be suggested for stopping, "never accepted". A widget left on the board is a yes.
+  it('a key Jody added four times and the person never removed is not suggested for stopping', () => {
+    const s = run(many('today', 'k', 4, null, undefined, 10));
+    expect(kinds(s)).not.toContain('stop_offering');
+  });
+  it('a key Jody added four times and the person removed every time is still suggested for stopping', () => {
+    expect(kinds(run(many('today', 'r', 4, 'removed')))).toEqual(['stop_offering']);
   });
 });

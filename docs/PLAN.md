@@ -58,7 +58,7 @@ The right column maps to the phases of `Intelligence3/docs/IMPLEMENTATION_PLAN.m
 
 Run on 2026-12-19 (PT), after Phase I:
 
-- `npx vitest run`: 26 test files, 1823 tests, all passed.
+- `npx vitest run`: 26 test files, 1842 tests, all passing.
 - `npx vitest run tests/scenarios.test.ts`: 9 tests passed. The suite itself prints: 104 records, 79 passed, 0 failed, 25 skipped. Holdout records: 16 of 21 passed (the other 5 are among the skipped).
 - By group (passed of total, skipped): MV 20 of 20 (0), JD 11 of 16 (5), AK 8 of 9 (1), CS 13 of 16 (3), GR 5 of 6 (1), IN 8 of 13 (5), FW 0 of 10 (10), WG 14 of 14 (0).
 - `node scripts/check-pure.mjs`: passed, 69 files. `npx tsc -p tsconfig.json --noEmit`: no errors. `npm run test:all` last ran in full on 2026-12-18 (PT) and passed, including the dashboard build and the browser check; on 2026-12-19 only the typecheck, the purity check and the tests were re-run.

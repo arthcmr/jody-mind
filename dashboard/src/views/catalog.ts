@@ -1,6 +1,6 @@
 /**
  * The widget catalog: the library the Judge can pick from, how code shortlists it, what happens when
- * a widget is asked for or proposed, and what the widget ledger recorded. All of it is the real
+ * a widget is asked for or added without being asked, and what the widget ledger recorded. All of it is the real
  * library run against a small simulated host. The shortlist and the tags are code, never a model.
  */
 import {
@@ -59,7 +59,7 @@ const typed = { text: 'add the hiring widget' };
 
 interface Session {
   host: SimHost; mind: Mind; script: Record<string, unknown>; access: { connected: string[]; missing: string[] };
-  n: number; fresh: Set<string>; result: { title: string; line: string; decision: Decision } | null;
+  n: number; fresh: Set<string>; result: { title: string; line: string; decision: Decision; undo?: string } | null;
 }
 let session: Session | undefined;
 
@@ -162,7 +162,12 @@ function moment(rerender: () => void, connected: string[]): HTMLElement {
 
 /* ---------------------------------------------------------------- ask for one */
 
-const widgetsOn = (host: SimHost) => Object.values(host.board().items).filter((i) => i.type === 'widget' || (i.type === 'proposal' && !!(i.data as { widget?: unknown }).widget));
+/** The widgets on the board and the notes Jody put on them. */
+const widgetsOn = (host: SimHost) => {
+  const items = Object.values(host.board().items);
+  const ids = new Set(items.filter((i) => i.type === 'widget').map((i) => i.id));
+  return items.filter((i) => i.type === 'widget' || (i.type === 'sticker' && !!i.parent && ids.has(i.parent.id)));
+};
 
 async function ask(s: Session, text: string): Promise<void> {
   const t = text.trim();
@@ -177,7 +182,8 @@ async function ask(s: Session, text: string): Promise<void> {
     : /already here/i.test(said ?? '') ? `${(said ?? '').replace(/ is already here\.?$/i, '')} is already on the board, so nothing new was added.`
     : said ? plain(said) : didSentence(d);
   s.fresh = new Set(added.map((i) => i.id));
-  s.result = { title: `You asked: "${t}"`, line, decision: d };
+  const mv = d.moves.find((m) => m.kind === 'widget' && added.some((i) => i.type === 'widget'));
+  s.result = { title: `You asked: "${t}"`, line, decision: d, ...(mv ? { undo: mv.id } : {}) };
 }
 
 async function propose(s: Session): Promise<void> {
@@ -187,19 +193,21 @@ async function propose(s: Session): Promise<void> {
   const thread = `cat-thread-${s.n}`;
   s.host.threads.set(thread, { thread_id: thread, subject: 'Renewal pricing for next year', participants: ['rachel@redwoodutilities.com', SELF], read: false, first_at: now - 3600000, last_at: now - 60000, last_from: 'rachel@redwoodutilities.com', to_self: true, message_count: 1, self_replied_at: null, other_replies: [] });
   const sig: Signal = { kind: 'mail', id, at: now - 60000, message: { id: `${id}-m`, thread_id: thread, at: now - 60000, from: { name: 'Rachel Kim', email: 'rachel@redwoodutilities.com' }, to: [SELF], cc: [], subject: 'Renewal pricing for next year', body: 'Hi Alex, can we talk through the renewal pricing for next year? We would like to settle the contract this month. Thanks, Rachel', labels: ['UNREAD'] } };
-  // The scripted Judge: routine and for information, so the widget goes on the board quietly, as a ghost.
+  // The scripted Judge: routine and for information, so the widget goes on the board with a note on it.
   s.script[`${id}:judge`] = { situation: 'A customer opened a renewal that will run for days.', stakes: 'routine', needs_them: 'fyi', deadline: null, sure: 'likely', action: 'stage', intent_kind: 'widget', intent_anchor: 'widget_new:pipeline', reason: 'A renewal will run for days, and a pipeline view keeps it in one place.' };
   const before = new Set(widgetsOn(s.host).map((i) => i.id));
   const d = await s.mind.ingest(sig);
   const added = widgetsOn(s.host).filter((i) => !before.has(i.id));
   s.fresh = new Set(added.map((i) => i.id));
-  const ghost = added.find((i) => i.type === 'proposal');
+  const widget = added.find((i) => i.type === 'widget');
+  const note = added.find((i) => i.type === 'sticker');
   const held = s.mind.held().length;
-  const line = ghost ? 'Jody proposed the Pipeline widget as a dashed ghost. Accept it or say not now.'
+  const line = widget ? `Jody added the Pipeline widget with a note on it${note ? `: "${(note.data as { text?: string }).text ?? ''}"` : ''}. Undo takes both back.`
     : held ? 'Jody held the Pipeline widget for the next brief.'
       : d.shortlist?.length ? `A check stopped it: ${plain(d.steps[d.steps.length - 1]?.detail ?? didSentence(d))}`
-        : 'Nothing was proposed. Code offered no widget to the Judge, for example because Mail is off or one was already proposed today.';
-  s.result = { title: 'A customer mail came in (the Judge answer is scripted)', line, decision: d };
+        : 'Nothing was added. Code offered no widget to the Judge, for example because Mail is off or Jody already added one today.';
+  const mv = widget ? d.moves.find((m) => m.kind === 'widget') : undefined;
+  s.result = { title: 'A customer mail came in (the Judge answer is scripted)', line, decision: d, ...(mv ? { undo: mv.id } : {}) };
 }
 
 function askSection(s: Session, rerender: () => void): HTMLElement {
@@ -212,10 +220,11 @@ function askSection(s: Session, rerender: () => void): HTMLElement {
   const left = [
     form,
     h('div', { class: 'row' },
-      btn('Propose one', () => run(() => propose(s)), { id: 'propose-one', title: 'A customer mail comes in and a scripted Judge answers with the Pipeline widget' }),
+      btn('Add one unasked', () => run(() => propose(s)), { id: 'add-unasked', title: 'A customer mail comes in and a scripted Judge answers with the Pipeline widget' }),
       btn('Start over', () => { session = create(); rerender(); }, { id: 'catalog-reset' })),
-    h('p', { class: 'muted', text: 'Asking is read by code, so it works with no model. Proposing runs the whole pipeline with a scripted Judge, and the widget arrives as a ghost, because Jody was not asked.' }),
-    r ? h('div', { class: 'result-line jody', id: 'ask-result' }, h('div', { class: 'muted', text: r.title }), h('div', { class: 'strong-line', text: r.line })) : h('p', { class: 'muted', id: 'ask-result', text: 'Nothing asked yet.' }),
+    h('p', { class: 'muted', text: 'Asking is read by code, so it works with no model. Adding one unasked runs the whole pipeline with a scripted Judge. The widget goes on the board with a short note on it, because Jody was not asked, and Undo takes both back.' }),
+    r ? h('div', { class: 'result-line jody', id: 'ask-result' }, h('div', { class: 'muted', text: r.title }), h('div', { class: 'strong-line', text: r.line }),
+      r.undo ? btn('Undo', () => { s.mind.undo(r.undo!); s.result = { ...r, line: 'Undone. The widget and its note are gone, and Jody will not add it again for 30 days.' }; delete s.result.undo; s.fresh = new Set(); rerender(); }, { id: 'catalog-undo', title: 'Take the widget and its note off the board' }) : null) : h('p', { class: 'muted', id: 'ask-result', text: 'Nothing asked yet.' }),
     r ? h('div', {}, h('h3', { class: 'sub-h', text: 'Steps' }), gateList(r.decision)) : null,
   ];
   return card('Ask for one',
@@ -231,7 +240,7 @@ function askSection(s: Session, rerender: () => void): HTMLElement {
 
 function eventWords(e: WidgetEvent, name: string): string {
   switch (e.event) {
-    case 'proposed': return `Jody proposed ${name}.`;
+    case 'proposed': return `Jody added ${name} without being asked, with a note.`;
     case 'added': return `Jody added ${name}.`;
     case 'accepted': return `Alex accepted ${name}.`;
     case 'declined': return `Alex said not now to ${name}.`;
@@ -245,11 +254,11 @@ function ledger(s: Session): HTMLElement {
   const events = s.mind.widgets.events();
   const nameOf = (k: string) => CATALOG.find((c) => c.key === k)?.name ?? k;
   return card('The widget ledger',
-    h('p', { class: 'cat-lead', text: 'What happened to each widget key. It holds keys and tags only, never content. Declines and removals keep a widget from being offered again for 30 days.' }),
+    h('p', { class: 'cat-lead', text: 'What happened to each widget key. It holds keys and tags only, never content. Removing a widget, or undoing it, keeps it from being added again for 30 days.' }),
     events.length
       ? h('ul', { class: 'ledger', id: 'widget-ledger' }, events.map((e) => h('li', { data: { event: e.event, key: e.key } },
         h('span', { text: eventWords(e, nameOf(e.key)) }), ' ', h('span', { class: 'muted', text: `${timeLine(e.at, TZ)}${e.tags?.length ? `. Matched: ${e.tags.map(tagText).join(', ')}` : ''}` }))))
-      : h('p', { class: 'muted', id: 'widget-ledger', text: 'Nothing yet. Ask for a widget or propose one above.' }),
+      : h('p', { class: 'muted', id: 'widget-ledger', text: 'Nothing yet. Ask for a widget or have Jody add one above.' }),
     widgetShifts(s));
 }
 
@@ -271,7 +280,7 @@ export function catalogView(root: HTMLElement): void {
     const connected = [...pick.on];
     live.access.connected = connected;
     root.replaceChildren(
-      pageHeader('Widget catalog', 'The widgets Jody can reach for, how code shortlists a few for each moment, and what happens when one is asked for or proposed.'),
+      pageHeader('Widget catalog', 'The widgets Jody can reach for, how code shortlists a few for each moment, and what happens when one is asked for or added without being asked.'),
       library(connected),
       h('div', { class: 'cat-stack' }, moment(render, connected), askSection(live, render), ledger(live)));
   };

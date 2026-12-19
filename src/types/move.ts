@@ -4,7 +4,7 @@ import type { Op, SourceRef, ZoneName } from './board.js';
 export type MoveKind =
   | 'none' | 'act' | 'note' | 'place' | 'refresh' | 'ask' | 'prepare' | 'propose'
   | 'gather' | 'page' | 'say' | 'notify'
-  /** Adds a widget from the catalog. Uninstructed, it arrives as a proposal. */
+  /** Adds a widget from the catalog. Uninstructed, it is added too, with a note on it, at most one a day. */
   | 'widget'
   /** Housekeeping. Never chosen by the Judge, only by the aging rule. */
   | 'retire';

@@ -6,7 +6,8 @@
  */
 import { isJodys, type BoardSnapshot, type Item, type JodyMeta, type Op } from '../types/board.js';
 import type { Anchor, Compiled, Move, MoveOf, Presence } from '../types/move.js';
-import { newId } from '../util/text.js';
+import { newId, truncateWords } from '../util/text.js';
+import { CAPS } from './caps.js';
 import { agentTxn, applyOps, invertOps } from './ops.js';
 import { SIZE, beside, freeSpot, inView, widgetSpot, zoneRect } from './placement.js';
 import { DAY } from '../util/time.js';
@@ -153,10 +154,10 @@ export function compile(move: Move, board: BoardSnapshot, opts: CompileOptions):
       const a = move.anchor;
       const at = widgetSpot(board, size, a && 'section' in a ? { ...(target ? { section: target } : {}) } : target ? { item: target } : a && 'zone' in a ? { zone: a.zone } : {});
       const item = mk('widget', { ...at, w: size.w, h: size.h }, { recipe: p.recipe, ...(p.params ? { params: p.params } : {}) });
-      if (move.autonomy === 'auto') add(item);
-      // Not asked for: a ghost where the widget would go. Accept applies the stored add.
-      else add(mk('proposal', { ...at, w: size.w, h: size.h }, { text, preview: 'ghost', widget: p.recipe, ...(card ? { title: card.name } : {}) }, {},
-        { state: 'proposed', change: [{ op: 'add', item }], preview: 'ghost', expires_at: opts.now + 7 * DAY }));
+      add(item);
+      // Not asked for: it is added all the same, with a note on it saying what it is for. One undo takes both back.
+      if (!move.instructed && text.trim())
+        add(mk('sticker', { x: at.x + size.w - 28, y: at.y - 20, ...SIZE.note }, { kind: 'note', text: truncateWords(text, CAPS.note), noteMode: 'always' }, { parent: { id: item.id } }));
       break;
     }
     case 'retire': {
@@ -189,9 +190,9 @@ export function compile(move: Move, board: BoardSnapshot, opts: CompileOptions):
     if (inView(board, target)) presence.cursor.push({ to: { item: target.id } });
   }
   if (move.autonomy === 'auto' && ops.length && (move.kind === 'act' || move.kind === 'widget' || move.reversibility !== 'own'))
-    presence.toast = { title: move.kind === 'act' ? (text || (move as MoveOf<'act'>).payload.label) : move.kind === 'widget' ? (text || LABEL.widget) : LABEL[move.kind], undo: true, ms: opts.toast_ms ?? 8000 };
+    presence.toast = { title: move.kind === 'act' ? (text || (move as MoveOf<'act'>).payload.label) : move.kind === 'widget' ? ((move.instructed && text) || LABEL.widget) : LABEL[move.kind], undo: true, ms: opts.toast_ms ?? 8000 };
 
-  const label = move.kind === 'act' ? move.payload.label : move.kind === 'widget' && move.autonomy !== 'auto' ? 'Jody proposed a widget' : LABEL[move.kind];
+  const label = move.kind === 'act' ? move.payload.label : LABEL[move.kind];
   const txn = agentTxn(ops, label);
   return { move, txn, inverse: agentTxn(invertOps(board, ops), `Undo: ${label}`), presence, created };
 }

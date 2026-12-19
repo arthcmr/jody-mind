@@ -17,7 +17,7 @@ export type WidgetSuggestion =
 
 /** Only events newer than this count. */
 export const WIDGET_WINDOW_MS = 30 * DAY;
-/** A proposal with no outcome counts as not accepted only after this long. */
+/** A widget Jody added that is still there after this long counts as kept. Before that it is too early to say. */
 export const UNANSWERED_AFTER_MS = 7 * DAY;
 /** Proposals a key needs before it can be suggested for stopping. */
 export const MIN_PROPOSALS = 4;
@@ -35,16 +35,20 @@ interface Counted { tags: string[]; accepted: boolean }
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const times = (n: number): string => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
-/** Proposals for one key that have an answer (or are old enough to count as unanswered). */
+/**
+ * The widgets Jody added unasked for one key (ledger event `proposed`), each kept or not. Kept means it was not
+ * removed, undone or marked wrong, and either an old `accepted` says so or it has stayed a week. A widget left on
+ * the board is a yes: since 2026-12-19 there is no accept to wait for.
+ */
 function countedProposals(events: WidgetEvent[], key: string, now: number): Counted[] {
-  const outcome = new Map<string, { accepted: boolean; removed: boolean; answered: boolean }>();
+  const outcome = new Map<string, { accepted: boolean; removed: boolean; declined: boolean }>();
   for (const e of events) {
     if (e.key !== key || !e.move_id) continue;
     if (e.event !== 'accepted' && e.event !== 'declined' && e.event !== 'removed') continue;
-    const o = outcome.get(e.move_id) ?? { accepted: false, removed: false, answered: false };
-    o.answered = true;
+    const o = outcome.get(e.move_id) ?? { accepted: false, removed: false, declined: false };
     if (e.event === 'accepted') o.accepted = true;
     if (e.event === 'removed') o.removed = true;
+    if (e.event === 'declined') o.declined = true;
     outcome.set(e.move_id, o);
   }
   const out: Counted[] = [];
@@ -52,10 +56,10 @@ function countedProposals(events: WidgetEvent[], key: string, now: number): Coun
     if (e.key !== key || e.event !== 'proposed') continue;
     const o = e.move_id ? outcome.get(e.move_id) : undefined;
     if (!o) {
-      if (now - e.at > UNANSWERED_AFTER_MS) out.push({ tags: e.tags ?? [], accepted: false });
+      if (now - e.at > UNANSWERED_AFTER_MS) out.push({ tags: e.tags ?? [], accepted: true });
       continue;
     }
-    out.push({ tags: e.tags ?? [], accepted: o.accepted && !o.removed });
+    out.push({ tags: e.tags ?? [], accepted: !o.removed && !o.declined });
   }
   return out;
 }
@@ -80,8 +84,8 @@ export function proposeWidgetShifts(input: {
     const rows = countedProposals(events, key, now);
     const accepted = rows.filter((r) => r.accepted).length;
     if (rows.length >= MIN_PROPOSALS && accepted / rows.length <= STOP_AT) {
-      const how = accepted === 0 ? 'never accepted' : `accepted ${times(accepted)}`;
-      stops.push({ kind: 'stop_offering', key, n: rows.length, why: `Offered ${rows.length} times in 30 days and ${how}.` });
+      const how = accepted === 0 ? 'never kept' : `kept ${times(accepted)}`;
+      stops.push({ kind: 'stop_offering', key, n: rows.length, why: `Added ${rows.length} times in 30 days and ${how}.` });
     }
     if (accepted > 0) {
       const seen = new Set(rows.flatMap((r) => r.tags));
@@ -90,7 +94,7 @@ export function proposeWidgetShifts(input: {
         const withTag = rows.filter((r) => r.tags.includes(tag));
         if (withTag.length < MIN_TAG_PROPOSALS || withTag.some((r) => r.accepted)) continue;
         if (!rows.some((r) => r.accepted && !r.tags.includes(tag))) continue;
-        drops.push({ kind: 'drop_tag', key, tag, n: withTag.length, why: `Offered ${withTag.length} times under ${tag} and never accepted, though other offers were.` });
+        drops.push({ kind: 'drop_tag', key, tag, n: withTag.length, why: `Added ${withTag.length} times under ${tag} and never kept, though it was kept otherwise.` });
       }
     }
     const wanted = new Map<string, number>();

@@ -2,7 +2,7 @@
 
 jody-mind is the judgment and expression layer of Jody, a chief of staff that lives on a planning board. It takes in mail, calendar changes, chat, gestures on the board and typed questions, decides whether anything is worth saying, and if so makes one checked, reversible move on the board. It is pure TypeScript with no screen, network or storage of its own. A host (the jody-app extension, a test, the dashboard) supplies ports, and the mind does the rest. With no model connected it still works: code judges and code writes short lines.
 
-Status: **building**. Core built and tested (26 test files, 1823 tests passing on 2026-12-19). Phase I, the widget catalog (the mind knows the widget library, reads what widgets show, and can offer or add one), was built on 2026-12-19. jody-app hosts the mind behind its off by default `mind.on` switch, and the widget side behind `mind.widgets`. A browser dashboard (`npm run dev`) runs the real library against a simulated day.
+Status: **building**. Core built and tested (26 test files, 1842 tests, all passing on 2026-12-19). Phase I, the widget catalog (the mind knows the widget library, reads what widgets show, and can add one, with a note on it, when it earns its place), was built on 2026-12-19. jody-app hosts the mind behind its off by default `mind.on` switch, and the widget side behind `mind.widgets`. A browser dashboard (`npm run dev`) runs the real library against a simulated day.
 
 ## Quick start
 

@@ -34,7 +34,7 @@ These are the reference semantics the kit's store should follow. Any code that n
 
 ## 5. Compile
 
-`compile(move, board, { now, metaIn?, toast_ms?, card? }): Compiled` in `src/moves/compile.ts`. Returns `{ move, txn, inverse, presence, created }`. Placement helpers `freeSpot`, `beside`, `zoneRect`, `inView`, `widgetSpot` and `SIZE` are in `src/moves/placement.ts`. A new widget's spot is `widgetSpot`; do not place one with `freeSpot` alone. `anchorItem(anchor, board)` finds an anchor's item. `metaOf(item)` reads Jody's meta from the item or from `data.jody`. `resolveProposal(board, ghostId, accept, metaIn)` gives the ops for Accept or Decline. Do not build board items by hand anywhere else.
+`compile(move, board, { now, metaIn?, toast_ms?, card? }): Compiled` in `src/moves/compile.ts`. Returns `{ move, txn, inverse, presence, created }`. Placement helpers `freeSpot`, `beside`, `zoneRect`, `inView`, `widgetSpot` and `SIZE` are in `src/moves/placement.ts`. A new widget's spot is `widgetSpot`; do not place one with `freeSpot` alone. `anchorItem(anchor, board)` finds an anchor's item. `metaOf(item)` reads Jody's meta from the item or from `data.jody`. `resolveProposal(board, ghostId, accept, metaIn)` gives the ops for Accept or Decline of a `propose` ghost (a widget move makes none). A `widget` move compiles to the widget plus, when not asked for, a child note. Do not build board items by hand anywhere else.
 
 ## 6. Validate
 
@@ -94,6 +94,6 @@ Frozen helpers from Phase I. Reuse them.
 - **Trusting a digest.** `digestFresh(digest, now)`: state `ok` and fetched within 30 minutes. `rowShowing(board, situation, ids)` and `sourceIds(signal)` in `src/knows/alreadyKnows.ts` find the row of a widget in view that already shows a signal.
 - **Reading the board for the prompt.** `widgetReadings(board, { catalog?, connected? })` and `describeWidgets(widgets)` in `src/situation/build.ts`.
 - **Choosing cards.** `shortlistWidgets`, `contextTags`, `describeShortlist` and `widgetAsked` in `src/catalog/shortlist.ts`. The tag vocabulary is `WIDGET_TAGS` in `src/types/catalog.ts`.
-- **What happened to a widget.** `createWidgetLedger(store, tz)` in `src/catalog/events.ts`: events, pins, blocked keys, proposals today, tag counts. Do not write widget rows with a raw `store.put`.
+- **What happened to a widget.** `createWidgetLedger(store, tz)` in `src/catalog/events.ts`: events, pins, blocked keys, unrequested adds today (`proposedToday`, from the event `proposed`), tag counts. Do not write widget rows with a raw `store.put`.
 - **Learning from it.** `proposeWidgetShifts({ events, catalog, tagCounts, now })` in `src/learn/widgets.ts`. Pure; it returns suggestions and applies nothing.
 - **Where a widget goes.** `widgetSpot(board, size, anchor)` in `src/moves/placement.ts`.

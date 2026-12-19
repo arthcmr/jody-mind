@@ -119,8 +119,9 @@ export function validate(input: Move, ctx: ValidateContext): Validated {
       if (p.size && !(p.size.w > 0 && p.size.h > 0)) { const { size: _s, ...rest } = next.payload; next = { ...next, payload: rest }; fix('M14', 'widget', 'An unusable size was dropped.', next); }
       const a = next.anchor;
       if (a && ('surface' in a || 'widget' in a)) { next = { ...next, anchor: { zone: 'to_sort' } }; fix('M14', 'widget', 'A widget lands on the board, so it goes beside To sort.', next); }
-      // Code owns autonomy: asked for, it is added. Not asked for, it is offered.
-      const autonomy = next.instructed ? 'auto' : 'suggest';
+      // Code owns autonomy: a widget is Jody's own card, so it is added, asked for or not. Unasked, it comes
+      // with a note (compile) and counts against the day's budget (M15).
+      const autonomy = 'auto';
       if (next.autonomy !== autonomy) { next = { ...next, autonomy }; m = next; }
 
       // M15: one unrequested widget a day, and none while a proposal of Jody's is unanswered.

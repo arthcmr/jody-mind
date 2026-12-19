@@ -211,11 +211,10 @@ export function drawBoard(o: BoardOpts): HTMLElement {
       }
       case 'proposal': {
         const el = h('div', { class: 'item proposal' },
-          d.widget ? h('div', { class: 'proposal-title', text: `Add the ${str(d.title) || str(d.widget).replace(/_/g, ' ')} widget?` }) : null,
           h('div', { class: 'proposal-text', text: str(d.text) || 'A change to the board' }),
           h('div', { class: 'proposal-actions' },
             h('button', { class: 'btn small primary', type: 'button', text: 'Accept', on: { click: (e) => { e.stopPropagation(); op.mind.resolve(it.id, true); op.onChange(); } } }),
-            h('button', { class: 'btn small', type: 'button', text: d.widget ? 'Not now' : 'Decline', on: { click: (e) => { e.stopPropagation(); op.mind.resolve(it.id, false); op.onChange(); } } })));
+            h('button', { class: 'btn small', type: 'button', text: 'Decline', on: { click: (e) => { e.stopPropagation(); op.mind.resolve(it.id, false); op.onChange(); } } })));
         return place(el, it);
       }
       case 'doc':

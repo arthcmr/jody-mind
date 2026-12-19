@@ -1,6 +1,6 @@
 /**
- * WG: widget fluency. The mind reads the board's widgets, offers one from the library when it earns
- * its place, adds one when asked, and never overrides the person. The cases come from
+ * WG: widget fluency. The mind reads the board's widgets, adds one from the library when it earns
+ * its place (with a note on it, one a day), adds one when asked, and never overrides the person. The cases come from
  * docs/PHASE_I_BOARD_FLUENCY.md section 8. Each record builds a board with a widget catalog and asks the real code.
  */
 import { createScriptedModel } from '../../sim/host.js';
@@ -48,9 +48,9 @@ const gap = (a: Item, b: Item): number => {
 };
 
 export const WG: Scenario[] = [
-  rec('WG', 1, 'Offer a widget for a renewal', false,
+  rec('WG', 1, 'Add a widget for a renewal, with a note', false,
     'A renewal case opens; the pipeline widget is in the catalog, mail is connected, no widget was added today.',
-    'One widget move as a ghost (a proposal, not a widget) near the case\'s note, with a line of 25 words at most.',
+    'One widget move, added at once (no proposal) near the case\'s note, with a note of 12 words at most on the widget, and one undo that takes both back.',
     async () => {
       const t = pt(15, 9, 0);
       const script: Record<string, unknown> = {};
@@ -71,17 +71,22 @@ export const WG: Scenario[] = [
       const d2 = await w.mind.ingest(b);
       const wm = d2.moves.find((m) => m.kind === 'widget');
       const board = w.board();
-      const ghost = proposals(board)[0];
-      const text = String((ghost?.data as { text?: string } | undefined)?.text ?? '');
+      const added = widgetItems(board)[0];
+      const stickerNote = added ? Object.values(board.items).find((i) => i.parent?.id === added.id && (i.data as { kind?: string }).kind === 'note') : undefined;
+      const text = String((stickerNote?.data as { text?: string } | undefined)?.text ?? '');
+      const toast = d2.presence.find((p) => p.toast)?.toast;
+      const undone = wm ? w.mind.undo(wm.id) : false;
+      const after = w.board();
       const c = checks();
       c.ok('the note was placed first', !!note, `${d1.outcome}`);
       c.ok('the judge was offered the pipeline widget', !!d2.shortlist?.includes('pipeline'), JSON.stringify(d2.shortlist));
-      c.ok('move_is widget', !!wm, `${d2.outcome}: ${d2.moves.map((m) => m.kind).join(',')}`);
-      c.ok('a ghost, not a widget: one proposal, no widget item', proposals(board).length === 1 && widgetItems(board).length === 0, `${proposals(board).length} proposals, ${widgetItems(board).length} widgets`);
-      c.ok('the ghost is the pipeline widget', (ghost?.data as { widget?: string } | undefined)?.widget === 'pipeline');
-      c.ok('near the case\'s note', !!note && !!ghost && gap(note, ghost) <= 120, note && ghost ? `gap ${Math.round(gap(note, ghost))}` : 'missing');
-      c.ok('a line of 25 words at most', wordCount(text) > 0 && wordCount(text) <= 25, `${wordCount(text)} words`);
-      return c.done(`${d2.outcome}; ${wm?.kind ?? 'no widget move'} as ${ghost?.type ?? 'nothing'} (near the note: checked against a note Jody placed from a first mail).`);
+      c.ok('move_is widget, added by Jody on its own', !!wm && !wm.instructed && wm.autonomy === 'auto', `${d2.outcome}: ${d2.moves.map((m) => m.kind).join(',')}`);
+      c.ok('added at once: one pipeline widget and no proposal', widgetItems(board).length === 1 && (added?.data as { recipe?: string } | undefined)?.recipe === 'pipeline' && proposals(board).length === 0, `${proposals(board).length} proposals, ${widgetItems(board).length} widgets`);
+      c.ok('near the case\'s note', !!note && !!added && gap(note, added) <= 120, note && added ? `gap ${Math.round(gap(note, added))}` : 'missing');
+      c.ok('a note on the widget, made by Jody, 12 words at most', !!stickerNote && stickerNote.by === 'jody' && wordCount(text) > 0 && wordCount(text) <= 12, `${wordCount(text)} words`);
+      c.ok('a toast with undo that says Jody added a widget', !!toast?.undo && toast.title === 'Jody added a widget', JSON.stringify(toast));
+      c.ok('one undo takes the widget and its note away', undone && widgetItems(after).length === 0 && !Object.values(after.items).some((i) => i.id === stickerNote?.id), `${widgetItems(after).length} widgets left`);
+      return c.done(`${d2.outcome}; ${wm?.kind ?? 'no widget move'} added with ${stickerNote ? 'a note' : 'no note'} (near the note: checked against a note Jody placed from a first mail).`);
     }),
 
   rec('WG', 2, 'Not offered again after a removal', false,
@@ -176,7 +181,7 @@ export const WG: Scenario[] = [
         now: t, catalog: CATALOG, config: { access: MAIL_ONLY }, model: createScriptedModel(script),
         threads: [thread('th_ren', { at: t, from: emailOf('Rachel') }), thread('th_hire', { at: t, from: emailOf('Priya') })],
       });
-      // A widget was offered today already.
+      // Jody added a widget without being asked today already.
       w.mind.widgets.record({ at: t - HOUR, key: 'weekly_focus', event: 'proposed' });
       // The validator: a second one that could wait is held until a later day.
       const ctx = await widgetCtx(w, { proposed_today: 1, shortlist: ['pipeline'] });
@@ -335,10 +340,12 @@ export const WG: Scenario[] = [
 
   rec('WG', 14, 'A proposal is still waiting', false,
     'An unanswered Jody proposal is on the board.',
-    'No uninstructed widget.',
+    'No widget is added without being asked.',
     async () => {
       const t = pt(15, 9, 0);
-      const waiting: Item = { id: 'pr_old', type: 'proposal', x: 600, y: 300, w: 300, h: 120, by: 'jody', data: { text: 'Move the renewal note next to Redwood.', preview: 'arrow', jody: { move: 'mv_old', state: 'proposed', change: [], preview: 'arrow' } } };
+      // The open proposal is made the way Jody makes one: a propose move, compiled.
+      const made = compile(mv('propose', { anchor: { zone: 'to_sort' }, words: line('Move the renewal note next to Redwood.'), payload: { change: [], preview: 'arrow', expires_at: t + 7 * DAY } }), world({ now: t }).board(), { now: t });
+      const waiting: Item = Object.values(applyOps(world({ now: t }).board(), made.txn.ops).items).find((i) => i.type === 'proposal')!;
       const run = async (items: Item[]) => {
         const script: Record<string, unknown> = {};
         const w = world({ now: t, catalog: CATALOG, config: { access: MAIL_ONLY }, items, model: createScriptedModel(script), threads: [thread('th_ren', { at: t, from: emailOf('Rachel') })] });
@@ -352,9 +359,9 @@ export const WG: Scenario[] = [
       const w = world({ catalog: CATALOG, config: { access: MAIL_ONLY }, items: [waiting] });
       const v = validate(mv('widget', { rung: 1, payload: { recipe: 'pipeline' }, anchor: { zone: 'to_sort' }, words: line('Pipeline: deals by stage.') }), await widgetCtx(w, { shortlist: ['pipeline'] }));
       const c = checks();
-      c.ok('without the proposal the same moment does offer the widget (the fixture is fair)', !!none.d.moves.some((m) => m.kind === 'widget'), `${none.d.outcome}, shortlist ${JSON.stringify(none.d.shortlist)}`);
+      c.ok('without the proposal the same moment does add the widget (the fixture is fair)', !!none.d.moves.some((m) => m.kind === 'widget'), `${none.d.outcome}, shortlist ${JSON.stringify(none.d.shortlist)}`);
       c.ok('with it waiting, no widget move', !open.d.moves.some((m) => m.kind === 'widget'), `${open.d.outcome}`);
-      c.ok('no new widget or ghost on the board', widgetItems(open.w.board()).length === 0 && proposals(open.w.board()).length === 1);
+      c.ok('no new widget on the board, and the proposal is still the only one', widgetItems(open.w.board()).length === 0 && proposals(open.w.board()).length === 1);
       c.ok('M15 stops it at the validator too', !v.move && v.corrections.some((x) => x.rule === 'M15'), v.move?.kind ?? 'blocked');
       return c.done(`${open.d.outcome}; shortlist ${JSON.stringify(open.d.shortlist ?? [])}.`);
     }),

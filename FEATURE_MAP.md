@@ -180,7 +180,7 @@ Writes: `held` (7 days, source `google` when any source is mail, calendar or dri
 
 ### 2.18 Dashboard
 
-Dashboard: see `docs/fmap/dashboard.md`. Phase I added the `#/catalog` view (`dashboard/src/views/catalog.ts`, `catalogView`), the `gateList` component in `dashboard/src/ui.ts` (shows the widget shortlist as chips), widget and widget proposal drawing in `dashboard/src/board.ts`, and a catalog block in `scripts/e2e.mjs` that saves `dashboard/screenshots/catalog.png`.
+Dashboard: see `docs/fmap/dashboard.md`. Phase I added the `#/catalog` view (`dashboard/src/views/catalog.ts`, `catalogView`), the `gateList` component in `dashboard/src/ui.ts` (shows the widget shortlist as chips), widget and note drawing in `dashboard/src/board.ts`, and a catalog block in `scripts/e2e.mjs` that saves `dashboard/screenshots/catalog.png`.
 
 ### 2.19 util (`src/util/`)
 
@@ -192,8 +192,8 @@ The widget library as the mind reads it. Host-owned data, read only. Everything 
 
 - `schema.ts`: `fit(value, schema)` and the type `Fit` (`ok`, `value`, `dropped`, `errors`). A checker for the small subset of JSON Schema that cards use (`type`, `properties`, `required`, `enum`, `items`, `maxItems`, `maxLength`). Unknown keys are dropped, not refused.
 - `catalog.ts`: `WIDGET_LIMITS` (the spec's starting values: 5 candidates, 60 name characters, 20 `use_when` words, 12 `shows` words, 20 digest words, 8 digest rows, digest stale after 30 minutes, 4 board lines, 120 board tokens, 30 day memory), `checkCard` (one card, checked and normalized; unknown tags dropped), `createCatalog(port, trace?)` (and the type `Catalog`: `cards()`, `card(key)`, `present`; caches on `version()`, skips a bad or duplicate card with a `catalog_card_skipped` trace, reads a failing port as empty), `needMet` and `missingNeeds` (a need matches by alias: `gcal` is `calendar` or `google`, `gmail` is `mail` or `google`, `gdrive` is `drive` or `google`), `recipeKeyOf(item)`, `widgetKeysOn(board)`, `digestFresh(digest, now)` (state `ok` and fetched within 30 minutes).
-- `shortlist.ts`: `shortlistWidgets(catalog, ctx)` (five cards at most, in a fixed order; filters: a singleton already on the board, a missing connection, a key the person removed, declined or added themselves, no matching tag; then most tags, case kind over rhythm over content, catalog order), `contextTags(input)` (tags from the sender's role, the week kind, a few plain words, the hour and the first week; the types `ShortlistContext` and `TagInput`), `describeShortlist(cards)` (the "Could add" lines the Judge sees), `widgetAsked(text, catalog)` (the card a typed "add the X widget" names; code, no model).
-- `events.ts`: `createWidgetLedger(store, tz)` and the types `WidgetLedger`, `WidgetEvent`, `WidgetEventKind` (`proposed`, `added`, `accepted`, `declined`, `removed`, `wanted`, `row_opened`). It keeps what happened to each recipe key: `record`, `events`, `keyOfMove`, `proposedToday`, `blocked`, `pin`, `unpin`, `pinned`, `sawTags`, `tagCounts`.
+- `shortlist.ts`: `shortlistWidgets(catalog, ctx)` (five cards at most, in a fixed order; filters: a singleton already on the board, a missing connection, a key the person removed, undid or added themselves, no matching tag; then most tags, case kind over rhythm over content, catalog order), `contextTags(input)` (tags from the sender's role, the week kind, a few plain words, the hour and the first week; the types `ShortlistContext` and `TagInput`), `describeShortlist(cards)` (the "Could add" lines the Judge sees), `widgetAsked(text, catalog)` (the card a typed "add the X widget" names; code, no model).
+- `events.ts`: `createWidgetLedger(store, tz)` and the types `WidgetLedger`, `WidgetEvent`, `WidgetEventKind` (`proposed` now means "Jody added it without being asked", `added` means it was asked for, `accepted` and `declined` no longer come from a widget move, `removed`, `wanted`, `row_opened`). It keeps what happened to each recipe key: `record`, `events`, `keyOfMove`, `proposedToday`, `blocked`, `pin`, `unpin`, `pinned`, `sawTags`, `tagCounts`.
 
 Writes (source `jody`): `widget_event` (30 days; a `wanted` event, which is the person adding a widget themselves, is stored `confirmed` and never expires), `widget_pin` (30 days, stored `confirmed`, so a pin never expires), `widget_tags` (30 days, tag counts per local day). Keys, tags, move ids and item ids only; never content. Digests are never stored. Tests: `tests/catalog.test.ts` (schema, cards, catalog, needs, shortlist, tags, `widgetAsked`, the widget ledger), `tests/widget-mind.test.ts`. Gaps: no test calls `forget` on these three kinds; `forget` skips `confirmed` rows by design (see `docs/DECISIONS.md` MD-28).
 
@@ -201,7 +201,7 @@ Writes (source `jody`): `widget_event` (30 days; a `wanted` event, which is the 
 
 **Pipeline order in `createMind`** (`pipeline` in `src/mind.ts`): situation, noise, case, already knows, widget shortlist (with a catalog), judge, rung, write (or the `widget` branch, which skips the writer), validate, hold or compile, apply, journal, ledgers. Board gestures go to `gesture`; typed asks go to `answer`. Details: `docs/ARCHITECTURE.md` section 3.
 
-**One widget a day, and a proposal.** Unasked, a `widget` move arrives as a ghost proposal (autonomy `suggest`); asked for by typing, it is added (autonomy `auto`). Validators M14 to M16 own the rest.
+**One widget a day, added with a note.** A `widget` move is always added (autonomy `auto`). Unasked, it comes with a child note sticker (12 words at most) and one undo takes both back; asked for by typing, it has no note. Changed by the owner on 2026-12-19 (MD-33). Validators M14 to M16 own the rest.
 
 **One live item per case.** Validator M3 turns a second `place` into a `note` on the case item, and a second `prepare` into a `refresh`.
 
@@ -262,13 +262,13 @@ Writes (source `jody`): `widget_event` (30 days; a `wanted` event, which is the 
 3. `tick()` calls `release`. A held move whose case closed meanwhile is dropped and counted as handled while waiting. Others are validated again and delivered.
 4. After rung 2 items land, one line goes to the bubble: "N things came in overnight. They are on your board."
 
-### 4.5 A widget is offered
+### 4.5 A widget is added unasked
 
-1. With a catalog port, a mail, calendar or chat signal gets its context tags (`contextTags`). If no widget has been offered today and no proposal of Jody's is waiting, `shortlistWidgets` picks five cards at most. The step is traced as `shortlist` and listed on the decision.
+1. With a catalog port, a mail, calendar or chat signal gets its context tags (`contextTags`). If Jody has added no unrequested widget today and no proposal of Jody's is waiting, `shortlistWidgets` picks five cards at most. The step is traced as `shortlist` and listed on the decision.
 2. The Judge sees them as "Could add" lines and may answer `widget_new:<key>`. Most of the time it does not.
 3. A key that was not on the shortlist is no move (traced as `widget_unknown`). A listed key becomes a `widget` move built by code, at the ruling's rung, with a line of at most 25 words. The writer is not used.
-4. `validate` runs M14 and M15. Unasked, the move compiles to a ghost proposal near the case's item (or beside To sort) with Accept and Not now. Accept applies the stored add.
-5. The widget ledger records `proposed`, then `accepted` or `declined`. A removal or a decline keeps that key from being offered for 30 days.
+4. `validate` runs M14 and M15 and sets autonomy `auto`. The move compiles to an `add` of the widget near the case's item (or beside To sort) and, with words, an `add` of a note on it. The toast says "Jody added a widget" with Undo.
+5. The widget ledger records `proposed` (which now means added without being asked, and counts the day's budget). A removal, or an undo, keeps that key from being offered for 30 days.
 
 ### 4.6 The person asks for a widget, or acts on one
 

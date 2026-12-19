@@ -54,7 +54,7 @@ The pipeline, step by step. "Code" means no model. "Model" means one call, with 
 | 2 | Situation | Code | `buildSituation` from the calendar, attention, board, counters and config. |
 | 3 | Case | Code | `cases.attach` joins or opens the case. A cancelled meeting retires its prep here. |
 | 4 | Already knows | Code | `alreadyKnows`, plus the org map owner check. May end the signal or close the case. A fresh digest of a widget in view can also say the person already sees it. |
-| 4a | Widget shortlist | Code | With a catalog port, `contextTags` reads the moment and `shortlistWidgets` picks five cards at most. Skipped when a widget was already offered today or a proposal of Jody's is unanswered. Traced as `shortlist`. |
+| 4a | Widget shortlist | Code | With a catalog port, `contextTags` reads the moment and `shortlistWidgets` picks five cards at most. Skipped when Jody already added an unrequested widget today or a proposal of Jody's is unanswered. Traced as `shortlist`. |
 | 5 | Judge | Model, else code | `judgeRequest` returns fixed words (stakes, needs_them, sure, deadline, action, intent). A bad or missing reply falls back to `heuristicVerdict`. Detector findings marked `model: 'none'` skip the model. The prompt carries the shortlist as "Could add" lines, and the Judge may answer `widget_new:<key>`. |
 | 6 | Rung | Code | `rule()` with the learned `rung_shift`. A thread they already read is capped at rung 1. Rung 0 ends the signal. A dismissed case stays quiet for seven days below rung 4. |
 | 7 | Write | Model, else code | `writerRequest` returns one move as JSON. With no model, or no usable reply, `templateDraft` builds a line from the signal's own fields. A `widget_new` choice skips this step: code builds the `widget` move from the card (the key must be on the shortlist, or there is no move). A draft that would be a new sticky or a loose note becomes a note on a widget row when a fresh widget in view already shows that row. |
@@ -81,7 +81,7 @@ Model calls per signal: none for noise, for a thing they already know, for code 
 
 **Item, Op, Txn** (`src/types/board.ts`). Mirrors the kit. An item has geometry, `by` ("you" or "jody"), `born`, optional `jody` meta (`JodyMeta`), and `data`. Ops are `patch`, `add`, `remove`, `reorder`. A transaction has ops, a label, an undo mode and a source. Where the meta lives is `metaIn: 'item' | 'data'`.
 
-**Widget card and digest** (`src/types/catalog.ts`). A `WidgetCard` is one widget in the library: key, name, `use_when`, `shows`, `needs`, `tags`, size, `singleton`, `uses_model`, and optional `accepts` and `params` (JSON Schema subsets). A `WidgetDigest` is what a widget shows now: `text`, up to eight `rows` (`id`, `label`), `state` and `fresh_at`. Digests come in `BoardSnapshot.digests` by widget item id, on every call, and are never stored by the mind. A `widget` move is `{ recipe, params?, size? }`; asked for it compiles to one `add` of a widget item, otherwise to a ghost proposal that holds the stored `add`.
+**Widget card and digest** (`src/types/catalog.ts`). A `WidgetCard` is one widget in the library: key, name, `use_when`, `shows`, `needs`, `tags`, size, `singleton`, `uses_model`, and optional `accepts` and `params` (JSON Schema subsets). A `WidgetDigest` is what a widget shows now: `text`, up to eight `rows` (`id`, `label`), `state` and `fresh_at`. Digests come in `BoardSnapshot.digests` by widget item id, on every call, and are never stored by the mind. A `widget` move is `{ recipe, params?, size? }`; it always compiles to an `add` of a widget item. Asked for, that is all (with a toast and Undo). Not asked for, a second `add` puts a note on it (a child sticker, 12 words at most, made by Jody with the move's meta), and one undo takes both back. There is no ghost proposal for a widget (MD-33).
 
 **Signal** (`src/types/world.ts`). One of: `mail`, `calendar` (created, updated, starting, ended, cancelled), `chat`, `board` (a `BoardSignal`), `ask`, `insight` (a detector finding).
 
@@ -126,7 +126,7 @@ A host passes a `Ports` object (`src/ports.ts`). The mind has no other way to re
 | `MailPort` | `threadState(id)`, `recent?(since)` | Without `recent`, mail detectors stay quiet. No message text is needed for detectors. |
 | `PeoplePort` | `all()`, `byEmail(email)` | The org map. |
 | `AttentionPort` | `read()` | Tab in front, last seen, typing, meeting tab. |
-| `CatalogPort` (optional) | `widgets()`, `version()` | The widget library as data. The mind checks each card once per `version()` and skips a bad one. Absent means the mind behaves as before Phase I: it refreshes widgets it finds on the board, unchecked, and never offers a new one. |
+| `CatalogPort` (optional) | `widgets()`, `version()` | The widget library as data. The mind checks each card once per `version()` and skips a bad one. Absent means the mind behaves as before Phase I: it refreshes widgets it finds on the board, unchecked, and never adds a new one. |
 | `DerivedStore` | `get`, `list`, `put`, `delete`, `sweep`, `forget` | Every row expires. `forget(source)` empties a source. |
 | `ModelPort` (optional) | `complete(req)` | Absent means no model. `trace` is also optional and never gets text or keys. |
 
@@ -167,4 +167,4 @@ Neither function has an HTTP handler or a deployment in this package.
 - The situation is built once per signal from one calendar read (a day back to seven ahead). `tick()` reads two more windows when it has work.
 - `scan()` reads 14 days either side and runs all detectors in one pass, with no model.
 - The decision log is capped at 1000 in memory. The store sweep runs on every `tick()`.
-- The pure core runs in a worker or an offscreen document without a DOM. Test runs of the whole suite take well under a second (1823 tests, 488 ms in all on 2026-12-19).
+- The pure core runs in a worker or an offscreen document without a DOM. Test runs of the whole suite take well under a second (1842 tests, 275 ms in all on 2026-12-19).
