@@ -1,6 +1,6 @@
 # Jody mind: CLAUDE.md
 
-Status: **building**. The core is built and tested, and Phase I (board fluency and the widget catalog, `docs/PHASE_I_BOARD_FLUENCY.md`) was built on 2026-12-19 (PT). The mind is wired into jody-app behind that app's `mind.on` switch, off by default, and the app's widget side sits behind a second switch, `mind.widgets`, also off by default (see `docs/INTEGRATION.md` section 0 for what is wired and what is still a gap). Last checked 2026-12-19 (PT): 26 test files, 1823 tests, all passing; 104 scenario records, 79 pass, 0 fail, 25 skipped on purpose.
+Status: **building**. The core is built and tested, and Phase I (board fluency and the widget catalog, `docs/PHASE_I_BOARD_FLUENCY.md`) was built on 2026-12-19 (PT). The mind is wired into jody-app behind that app's `mind.on` switch, off by default, and the app's widget side sits behind a second switch, `mind.widgets`, on by default inside `mind.on` (see `docs/INTEGRATION.md` section 0 for what is wired and what is still a gap). Last checked 2026-12-19 (PT): 26 test files, 1823 tests, all passing; 104 scenario records, 79 pass, 0 fail, 25 skipped on purpose.
 
 ## 1. What this is
 
