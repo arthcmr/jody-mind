@@ -1,0 +1,51 @@
+{
+  "name": "jody-mind",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jody's intelligence layer: situation, judgment, moves. Pure TypeScript, no DOM, no network. Plugs into a host through ports.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sim": {
+      "types": "./dist/sim/index.d.ts",
+      "import": "./dist/sim/index.js"
+    },
+    "./scenarios": {
+      "types": "./dist/scenarios/index.d.ts",
+      "import": "./dist/scenarios/index.js"
+    },
+    "./openrouter": {
+      "types": "./dist/openrouter/index.d.ts",
+      "import": "./dist/openrouter/index.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "vite --config dashboard/vite.config.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "build:dashboard": "vite build --config dashboard/vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "scenarios": "vitest run tests/scenarios.test.ts",
+    "check:pure": "node scripts/check-pure.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "test:all": "npm run typecheck && npm run check:pure && npm test && npm run build && npm run build:dashboard && npm run e2e"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "^5.1.2"
+  }
+}
