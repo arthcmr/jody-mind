@@ -24,7 +24,8 @@ The lead (the most capable model) keeps the parts where a wrong choice spreads: 
 | Learning and ledgers | `src/learn/*.ts`, `src/ledgers/ledgers.ts`, `tests/learn.test.ts`, `tests/ledgers.test.ts` | Pure functions with clear thresholds. |
 | Fixtures and the simulated day | `src/sim/lumen.ts`, `tests/helpers.ts` | Invented data only. |
 | Tests | `tests/*.test.ts` | One file per area. |
-| Scenario records | `src/scenarios/records/*.ts` | One group per worker (MV, JD, AK, CS, GR, IN, FW). |
+| Scenario records | `src/scenarios/records/*.ts` | One group per worker (MV, JD, AK, CS, GR, IN, FW, WG). |
+| Widget catalog | `src/catalog/*.ts`, `src/types/catalog.ts`, `src/sim/catalog.ts`, `src/learn/widgets.ts`, `tests/catalog.test.ts`, `tests/learn-widgets.test.ts` | Pure data and code, no model. Follow `docs/BUILD_CONTRACTS.md` section 14. The wiring into `src/mind.ts` and the validators stay with the lead. |
 | OpenRouter client and server functions | `src/openrouter/`, `src/server/` | The only folders allowed to use `fetch`. (Unverified which worker wrote them.) |
 | Docs | `CLAUDE.md`, `AGENTS.md`, `README.md`, `FEATURE_MAP.md`, `docs/*.md` | Every claim checked against the code. |
 | Dashboard | `dashboard/`, `docs/DESIGN_SYSTEM.md`, `docs/fmap/dashboard.md` | Separate from the core. |

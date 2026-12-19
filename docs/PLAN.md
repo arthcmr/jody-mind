@@ -1,12 +1,12 @@
 # Jody mind: Plan
 
-Written 2026-12-18 (PT), from the code as it is. Numbers were run that day.
+Written 2026-12-18 (PT), from the code as it is. Phase I and the acceptance numbers were added 2026-12-19 (PT), and those numbers were run that day.
 
 ## 1. Goal
 
 Build the part of Jody that decides: what is happening, whether the person already knows, whether it can wait, and what single change on the board is worth making. Build it as a package that works alone, with a simulated host, before it is plugged into the real app. When it is plugged in, nothing in jody-app or jody-kit needs to be rewritten to make room for it, beyond the gaps listed in `docs/INTEGRATION.md` section 10.
 
-The specs it implements live in `Intelligence3/docs`: `EXPRESSION_LAYER_SPEC.md` (moves), `COMMON_SENSE_SPEC.md` (when not to speak), `SCENARIOS.md` (the 90 records) and `FIRST_WEEK_PLAN.md`.
+The specs it implements live in `Intelligence3/docs`: `EXPRESSION_LAYER_SPEC.md` (moves), `COMMON_SENSE_SPEC.md` (when not to speak), `SCENARIOS.md` (the first 90 records) and `FIRST_WEEK_PLAN.md`. Phase I has its own spec here, `docs/PHASE_I_BOARD_FLUENCY.md`, with 14 more records (group WG).
 
 ## 2. Principles
 
@@ -27,7 +27,8 @@ In scope:
 - The judge, the rung rule, the model-free judge and the prompts (`src/judge/`).
 - Detectors, the board watcher, learning and ledgers.
 - The OpenRouter client with lanes, and the server functions for keys and fleet counts.
-- A simulated host, a simulated workday and the 90 scenario records.
+- A simulated host, a simulated workday and the 104 scenario records.
+- The widget catalog: the library as data, digests, the shortlist, the `widget` move (Phase I).
 - A dashboard for watching all of that (written separately; see `docs/fmap/dashboard.md`).
 
 Out of scope:
@@ -45,21 +46,22 @@ The right column maps to the phases of `Intelligence3/docs/IMPLEMENTATION_PLAN.m
 | :-- | :-- | :-- | :-- | :-- |
 | A. Core types, ports, ops | Phase 0 and 1 (base) | Yes | No | The types mirror the kit's `Item`, `Op` and `Txn`; `applyOps` and `invertOps` round trip; `npm run check:pure` passes. |
 | B. Eyes and expiry | Phase 1 | Yes: `buildSituation`, `createDerivedStore`, `forget(source)` | The host's store must follow the same 30 day contract and call `forget` on disconnect | A situation is built from calendar, attention and board with no model; every row has a TTL of at most 30 days. |
-| C. Moves | Phase 2 | Yes: 13 kinds, `compile`, journal, `undo`, validators M1 to M13 | Kit items K1 to K10 (`docs/INTEGRATION.md` section 10, item 8) | Every kind compiles to one agent transaction with an inverse; `undo` restores the board. |
+| C. Moves | Phase 2 | Yes: 13 kinds (14 with Phase I's `widget`), `compile`, journal, `undo`, validators M1 to M13 (M14 to M16 with Phase I) | Kit items K1 to K10 (`docs/INTEGRATION.md` section 10, item 8) | Every kind compiles to one agent transaction with an inverse; `undo` restores the board. |
 | D. Judgment | Phase 3 | Yes: noise gate, cases, already knows, judge, rung rule, grounding | A real model key and `verifyLanes()` | The scenario groups MV, JD, AK, CS and GR pass except the skipped ones listed in `FEATURE_MAP.md` section 5. |
 | E. Finished work | Phase 4 | Partly: `prepare` makes a task and a result card; `act()` emits an action event | The host must run the drafts, holds and sends with its own tools; the app has no Gmail send or draft tool yet | A chip tap leads to a real draft in the real thread. Not testable here. |
 | F. First five minutes and first week | Phase 5 | Partly: `orgSketch`, `mapGaps`, `unlockQueue` | Real calendar history; most FW records are skipped | The ten FW records pass. Today 0 of 10 (all skipped). |
 | G. Learning and feel | Phase 6 | Partly: `applyLearning`, `proposeShifts`, `sureReliability`, `explanationLevel`, `styleFrom` exist and are tested; two-dismissals rule runs inside `createMind` | The host must call `applyLearning` weekly and feed `styleFrom` | Rung table rows move for a real person after a month. Not testable here. |
 | H. The second person | Phase 7 | Fleet counts only (`aggregateOutcomes`) | A deployed server and a second user | Out of scope. |
+| I. Board fluency and the widget catalog | (none; from the jody-app integration) | Yes, built 2026-12-19 (PT): `CatalogPort`, digests, `shortlistWidgets`, the `widget` move, M14 to M16, the four widget signals, scenario group WG, a dashboard view | The app side is in jody-app behind `mind.widgets`; what is open is in `docs/INTEGRATION.md` section 10 (H1 to H8) | WG-1 to WG-14 pass, IN-11 runs, and the dashboard has a catalog view. What was built, step by step, is in the last section of `docs/PHASE_I_BOARD_FLUENCY.md`. |
 
 ## 5. Acceptance targets
 
-Run on 2026-12-18 (PT):
+Run on 2026-12-19 (PT), after Phase I:
 
-- `npx vitest run`: 22 test files, 1298 tests, all passed.
-- `npx vitest run tests/scenarios.test.ts`: 9 tests passed. The suite itself prints: 90 records, 64 passed, 0 failed, 26 skipped. Holdout records: 16 of 21 passed (the other 5 are among the skipped).
-- By group (passed of total, skipped): MV 20 of 20 (0), JD 11 of 16 (5), AK 8 of 9 (1), CS 13 of 16 (3), GR 5 of 6 (1), IN 7 of 13 (6), FW 0 of 10 (10).
-- `node scripts/check-pure.mjs`: passed, 60 files. `npx tsc -p tsconfig.json --noEmit`: no errors. `npm run test:all` passes, including the dashboard build and the browser check.
+- `npx vitest run`: 26 test files, 1823 tests, all passed.
+- `npx vitest run tests/scenarios.test.ts`: 9 tests passed. The suite itself prints: 104 records, 79 passed, 0 failed, 25 skipped. Holdout records: 16 of 21 passed (the other 5 are among the skipped).
+- By group (passed of total, skipped): MV 20 of 20 (0), JD 11 of 16 (5), AK 8 of 9 (1), CS 13 of 16 (3), GR 5 of 6 (1), IN 8 of 13 (5), FW 0 of 10 (10), WG 14 of 14 (0).
+- `node scripts/check-pure.mjs`: passed, 69 files. `npx tsc -p tsconfig.json --noEmit`: no errors. `npm run test:all` last ran in full on 2026-12-18 (PT) and passed, including the dashboard build and the browser check; on 2026-12-19 only the typecheck, the purity check and the tests were re-run.
 
 Targets to hold from now on:
 

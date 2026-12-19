@@ -43,7 +43,8 @@ export function drawBoard(o: BoardOpts): HTMLElement {
   const { board, mind, host } = o;
   // The drawn area: the zones and every item, with a little margin. Chips can sit past the zones.
   const rects = [...Object.values(board.zones ?? {}), ...Object.values(board.items).filter((i) => !i.hidden && i.type !== 'edge')].filter((r): r is NonNullable<typeof r> => !!r);
-  const ox = Math.max(0, Math.floor(Math.min(...rects.map((r) => r.x), 40) - 16));
+  // An item the library placed left of the zones (a widget when To sort is full) is still drawn.
+  const ox = Math.floor(Math.min(...rects.map((r) => r.x), 40) - 16);
   const oy = Math.max(0, Math.floor(Math.min(...rects.map((r) => r.y), 118) - 70));
   const ww = Math.max(WORLD.w, Math.ceil(Math.max(...rects.map((r) => r.x + r.w)) + 16));
   worldH = Math.max(WORLD.h, Math.ceil(Math.max(...rects.map((r) => r.y + r.h)) + 16));
@@ -201,12 +202,20 @@ export function drawBoard(o: BoardOpts): HTMLElement {
             stageName ? h('span', { class: `stage-pill ${stageName}`, text: STAGE_LABEL[stageName] ?? stageName }) : null)), it);
       }
       case 'result': return place(resultCard(d), it);
+      case 'widget': {
+        const key = typeof d.recipe === 'string' ? d.recipe : str((d.recipe as { key?: unknown } | undefined)?.key);
+        const c = op.mind.catalog().find((x) => x.key === key);
+        return place(h('div', { class: 'item widget' },
+          h('div', { class: 'widget-name', text: c?.name ?? (key.replace(/_/g, ' ') || 'Widget') }),
+          h('div', { class: 'widget-shows', text: c?.shows ?? '' })), it);
+      }
       case 'proposal': {
         const el = h('div', { class: 'item proposal' },
+          d.widget ? h('div', { class: 'proposal-title', text: `Add the ${str(d.title) || str(d.widget).replace(/_/g, ' ')} widget?` }) : null,
           h('div', { class: 'proposal-text', text: str(d.text) || 'A change to the board' }),
           h('div', { class: 'proposal-actions' },
             h('button', { class: 'btn small primary', type: 'button', text: 'Accept', on: { click: (e) => { e.stopPropagation(); op.mind.resolve(it.id, true); op.onChange(); } } }),
-            h('button', { class: 'btn small', type: 'button', text: 'Decline', on: { click: (e) => { e.stopPropagation(); op.mind.resolve(it.id, false); op.onChange(); } } })));
+            h('button', { class: 'btn small', type: 'button', text: d.widget ? 'Not now' : 'Decline', on: { click: (e) => { e.stopPropagation(); op.mind.resolve(it.id, false); op.onChange(); } } })));
         return place(el, it);
       }
       case 'doc':

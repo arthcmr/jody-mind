@@ -28,7 +28,7 @@ import { reversibilityOf, resolveAutonomy, earned } from './moves/autonomy.js';
 import { compile, metaOf, resolveProposal } from './moves/compile.js';
 import { createJournal, type Journal } from './moves/journal.js';
 import { agentTxn } from './moves/ops.js';
-import { validate } from './moves/validate.js';
+import { validate, type ValidateContext } from './moves/validate.js';
 import type { GroundingContext } from './moves/grounding.js';
 import { watchItem } from './detectors/board.js';
 import { applyLearning } from './learn/shifts.js';
@@ -36,6 +36,11 @@ import type { Detector } from './detectors/types.js';
 import { DAY, MIN, clock12, dayLabel } from './util/time.js';
 import { newId, overlap, truncateWords, wordCount } from './util/text.js';
 import { CAPS } from './moves/caps.js';
+import type { WidgetCard } from './types/catalog.js';
+import { createCatalog, missingNeeds, recipeKeyOf, widgetKeysOn } from './catalog/catalog.js';
+import { contextTags, shortlistWidgets, widgetAsked } from './catalog/shortlist.js';
+import { createWidgetLedger, type WidgetLedger } from './catalog/events.js';
+import { rowShowing, sourceIds } from './knows/alreadyKnows.js';
 
 export interface MindConfig {
   principal: { name: string; role: string; email: string; working_hours?: [string, string]; brief_at?: string; style?: StyleProfile };
@@ -58,6 +63,8 @@ export interface MindConfig {
   allow_names?: string[];
   /** Solved examples for the judge prompt. The holdout set is never passed here. */
   examples?: { text: string; verdict: string; tags?: string[] }[];
+  /** Until this time the person is in their first week with Jody. Adds the `first_week` tag to the widget shortlist. */
+  first_week_until?: number;
 }
 
 export type DecisionOutcome = 'noise' | 'known' | 'quiet' | 'held' | 'delivered' | 'blocked' | 'answered' | 'learned';
@@ -75,6 +82,8 @@ export interface Decision {
   case_id?: string;
   judged_by?: 'code' | 'rules' | 'model';
   ruling?: Ruling;
+  /** Recipe keys of the widgets the Judge could have added this turn, best first. */
+  shortlist?: string[];
   moves: Move[];
   corrections: Correction[];
   presence: Presence[];
@@ -123,6 +132,11 @@ export interface Mind {
   /** A connected account was removed: delete everything derived from it. */
   forget(source: string): number;
   on(fn: (e: MindEvent) => void): () => void;
+  /** The widget library as the mind reads it: the cards that passed their check. */
+  catalog(): WidgetCard[];
+  /** Widget item ids in the order a host should refresh them: pinned first, then in view, then the rest. */
+  refreshOrder(): string[];
+  readonly widgets: WidgetLedger;
   readonly journal: Journal;
   readonly cases: Cases;
   readonly ledgers: Ledgers;
@@ -145,6 +159,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
   const cases = createCases(store);
   const journal = createJournal(store);
   const ledgers = createLedgers(store, config.tz);
+  const widgets = createWidgetLedger(store, config.tz);
   const listeners = new Set<(e: MindEvent) => void>();
   const log: Decision[] = [];
   /** Items waiting to be still: item id -> last change. In memory only. */
@@ -154,6 +169,13 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
 
   const people = () => ports.people.all();
   const board = () => ports.board.snapshot();
+  const catalog = createCatalog(ports.catalog, trace);
+  /** The widget rules for a validation. Nothing when the host has no catalog, so validation is as before. */
+  const rules = (shortlist: readonly string[] = []): Pick<ValidateContext, 'widgets'> =>
+    catalog.present ? { widgets: { card: (k) => catalog.card(k), shortlist, proposed_today: widgets.proposedToday(clock.now()) } } : {};
+  const firstWeek = () => config.first_week_until != null && clock.now() < config.first_week_until;
+  /** Context tags that matched a widget move's card, kept until the move lands so the ledger can record them. */
+  const moveTags = new Map<string, string[]>();
 
   async function situationNow(): Promise<Situation> {
     const now = clock.now();
@@ -163,6 +185,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       now, tz: config.tz, events, attention: ports.attention.read(), board: board(), principal: config.principal,
       counters: { nudges_today: c.nudges, last_nudge_at: c.last_nudge_at, questions_today: c.questions, reactions_today: c.reactions },
       last_outputs: ledgers.outputs(), access: config.access ?? { connected: [], missing: [] }, ...(config.holidays ? { holidays: config.holidays } : {}),
+      ...(catalog.present ? { catalog: catalog.cards() } : {}),
     });
   }
 
@@ -287,7 +310,10 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       case 'act': return Array.isArray(p.ops) ? { ...base, kind, payload: p as unknown as Payloads['act'] } : null;
       case 'notify': return typeof p.open === 'string' ? { ...base, kind, anchor: { surface: 'notification' }, payload: p as unknown as Payloads['notify'] } : null;
       case 'retire': return Array.isArray(p.items) ? { ...base, kind, payload: p as unknown as Payloads['retire'] } : null;
+      // Asked for, a widget is added. Not asked for, it is offered. Code decides, never the model.
+      case 'widget': return typeof p.recipe === 'string' ? { ...base, kind, autonomy: o.instructed ? 'auto' : 'suggest', payload: p as unknown as Payloads['widget'] } : null;
     }
+    return null;
   }
 
   /** What the person did with a move, with the verdict it came from, for learning. */
@@ -298,6 +324,15 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     return cs;
   }
 
+  /** A widget proposal was answered: the ledger keeps it by recipe key. */
+  function widgetOutcome(entry: { move_id: string; kind: MoveKind }, outcome: OutcomeKind, at: number): void {
+    if (entry.kind !== 'widget') return;
+    const key = widgets.keyOfMove(entry.move_id);
+    if (!key) return;
+    if (outcome === 'approved_unchanged' || outcome === 'approved_edited') widgets.record({ at, key, event: 'accepted', move_id: entry.move_id });
+    else if (outcome === 'declined' || outcome === 'removed' || outcome === 'undone' || outcome === 'marked_wrong') widgets.record({ at, key, event: outcome === 'removed' || outcome === 'undone' ? 'removed' : 'declined', move_id: entry.move_id });
+  }
+
   const shown = (m: Move): string =>
     [m.words?.text, m.kind === 'ask' ? m.payload.question : '', m.kind === 'prepare' || m.kind === 'page' ? m.payload.title : ''].filter(Boolean).join(' ');
 
@@ -305,9 +340,14 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
   function deliver(m: Move, d: Decision, fact?: string): string[] {
     const now = clock.now();
     const b = board();
-    const c = compile(m, b, { now, metaIn });
+    const c = compile(m, b, { now, metaIn, card: (k) => catalog.card(k) });
     if (c.txn.ops.length) ports.board.apply(c.txn);
     journal.record(c, now);
+    if (m.kind === 'widget') {
+      const tags = moveTags.get(m.id);
+      moveTags.delete(m.id);
+      widgets.record({ at: now, key: m.payload.recipe, event: m.autonomy === 'auto' ? 'added' : 'proposed', move_id: m.id, ...(tags ? { tags } : {}) });
+    }
     d.moves.push(m);
     d.presence.push(c.presence);
     emit({ type: 'presence', presence: c.presence, move: m });
@@ -332,9 +372,9 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
   }
 
   /** Validate, then hold or deliver. Returns the outcome for the decision. */
-  function land(m: Move, d: Decision, s: Situation, ev: GroundingContext, offered: string[], fact: string, caseItem?: string): { outcome: DecisionOutcome; missing?: string[] } {
+  function land(m: Move, d: Decision, s: Situation, ev: GroundingContext, offered: string[], fact: string, caseItem?: string, shortlist: readonly string[] = []): { outcome: DecisionOutcome; missing?: string[] } {
     const now = clock.now();
-    const v = validate(m, { board: board(), situation: s, budgets, offered, ...(caseItem ? { case_item: caseItem } : {}), evidence: ev });
+    const v = validate(m, { board: board(), situation: s, budgets, offered, ...(caseItem ? { case_item: caseItem } : {}), evidence: ev, ...rules(shortlist) });
     d.corrections.push(...v.corrections);
     for (const c of v.corrections) step(d, c.rule, c.detail);
     if (!v.move) { ledgers.bump(now, 'blocked'); return { outcome: 'blocked', ...(v.missing ? { missing: v.missing } : {}) }; }
@@ -344,7 +384,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       step(d, 'asked', 'This was asked in the last seven days, so it is not asked again.');
       return { outcome: 'quiet' };
     }
-    if (v.held) { hold(move, d, ev, fact, Math.max(s.next_reachable.at, now + 30 * MIN), 'A validator held it for a better moment.'); return { outcome: 'held' }; }
+    if (v.held) { hold(move, d, ev, fact, v.until ?? Math.max(s.next_reachable.at, now + 30 * MIN), 'A validator held it for a better moment.'); return { outcome: 'held' }; }
     if (move.deliver_at != null && move.deliver_at > now) {
       hold(move, d, ev, fact, move.deliver_at, move.rung === 2 ? 'It can wait: it rides with the next brief.' : 'Held until they can be reached without interrupting.');
       return { outcome: 'held' };
@@ -371,7 +411,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     const extra: Move = m.rung >= 5
       ? { ...common, kind: 'notify', anchor: { surface: 'notification' }, words: { form: 'line', text }, payload: { title: truncateWords(text, 8).replace(/\.$/, ''), open: item } }
       : { ...common, kind: 'say', anchor: { surface: 'bubble' }, words: { form: 'line', text }, payload: { refs: [item] } };
-    const v = validate(extra, { board: b, situation: s, budgets, offered: [], evidence: ev });
+    const v = validate(extra, { board: b, situation: s, budgets, offered: [], evidence: ev, ...rules() });
     d.corrections.push(...v.corrections);
     if (v.move && !v.held) deliver(v.move, d, text);
   }
@@ -423,6 +463,18 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     const text = signalText(signal);
     const caseItem = c.item_id && b.items[c.item_id] ? c.item_id : undefined;
 
+    // The widget shortlist: code picks a few cards from the library before any model runs.
+    let shortlist: WidgetCard[] = [];
+    let tags: string[] = [];
+    if (catalog.present) {
+      tags = contextTags({ situation: s, source: signal.kind, ...(sender ? { role: sender.role } : {}), text: `${c.title} ${text}`, first_week: firstWeek() });
+      widgets.sawTags(tags, now);
+      const budgetOpen = widgets.proposedToday(now) < CAPS.widgets_unrequested_day
+        && !Object.values(b.items).some((i) => i.type === 'proposal' && isJodys(i) && metaOf(i)?.state === 'proposed');
+      if (budgetOpen) shortlist = shortlistWidgets(catalog.cards(), { tags, on_board: widgetKeysOn(b), connected: s.access.connected, blocked: widgets.blocked(now) });
+      if (shortlist.length) { d.shortlist = shortlist.map((w) => w.key); step(d, 'shortlist', `Could add: ${d.shortlist.join(', ')}.`); }
+    }
+
     // A cancelled meeting frees its prep: what Jody made for it fades, and anything queued is dropped.
     if (signal.kind === 'calendar' && signal.change === 'cancelled') {
       for (const h of store.list<HeldMove>('held')) if (h.move.case_id === c.id) store.delete('held', h.id);
@@ -470,7 +522,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       const examples = (config.examples ?? []).filter((e) => !e.tags || e.tags.includes(signal.kind) || e.tags.includes(role)).slice(0, 4);
       const r = await model(judgeRequest({
         situation: s, from: `${senderName(signal, people()) || 'A detector'} (${role}${direct ? '' : ', the principal is on CC'})`, text,
-        ...(c.signals > 1 && c.title ? { case_title: c.title } : {}), already_said: said, offered, priors: priorsFor(text), examples, escalate,
+        ...(c.signals > 1 && c.title ? { case_title: c.title } : {}), already_said: said, offered, priors: priorsFor(text), examples, ...(shortlist.length ? { could_add: shortlist } : {}), escalate,
         session_id: `${session}:judge`, tag: `${signal.id}:judge`,
       }), d);
       verdict = r ? parseVerdict(r.json, offeredIds) : null;
@@ -494,13 +546,6 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       return close(d, 'quiet');
     }
 
-    // 5. Write: the model when it adds something, a code line otherwise.
-    const useWriter = !!ports.model && !codeOnly && (verdict.action === 'stage' || verdict.action === 'ask' || verdict.action === 'do' || signal.kind === 'chat' || signal.kind === 'mail');
-    let draft = useWriter ? await write(signal, d, s, verdict, ev, offered, said) : null;
-    const written = !!draft;
-    if (!draft) draft = templateDraft(signal, verdict, now);
-    if (!draft || draft.kind === 'none') { step(d, 'write', 'Nothing worth putting on the board.'); ledgers.bump(now, 'quiet'); return close(d, 'quiet'); }
-
     const build = (dr: MoveDraft, byCode: boolean) => {
       const m = toMove(dr, { case_id: c.id, instructed: false, rung: ruling.rung, deliver_at: ruling.deliver_at, sources: ev.sources, history_kind: c.kind });
       if (m) store.put('verdict', m.id, { stakes: verdict!.stakes, needs_them: verdict!.needs_them, sure: verdict!.sure }, { ttl_ms: 30 * DAY, source: 'jody' });
@@ -508,6 +553,40 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       const g: GroundingContext = { evidence: ev.evidence, computed: [...ev.computed, ...(byCode && dr.words ? [dr.words.text] : [])], allow: [config.principal.name, 'Jody', ...(config.allow_names ?? [])], names: people().map((p) => p.name) };
       return { m, g };
     };
+
+    // The judge chose to add a widget. The key must be one it was offered: anything else is no move.
+    if (verdict.intent.kind === 'widget') {
+      const card = shortlist.find((w) => w.key === verdict!.intent.recipe);
+      if (!card) {
+        step(d, 'widget', 'The judge named a widget that was not offered, so nothing is added.');
+        trace('widget_unknown', { signal: signal.id });
+        ledgers.bump(now, 'quiet');
+        return close(d, 'quiet');
+      }
+      // Near the matter's own item when it has one, otherwise beside To sort.
+      const anchor: Anchor = caseItem ? { item: caseItem } : offered[0] ? { item: offered[0].id } : { zone: 'to_sort' };
+      const line = truncateWords(`${card.name}: ${card.shows || card.use_when}`, CAPS.line);
+      const { m: wm, g: wg } = build({ kind: 'widget', anchor, words: { form: 'line', text: line }, payload: { recipe: card.key }, why: truncateWords(verdict.reason || 'It fits this matter.', WHY_MAX) }, true);
+      if (!wm) { ledgers.bump(now, 'blocked'); return close(d, 'blocked'); }
+      moveTags.set(wm.id, card.tags.filter((t) => tags.includes(t)));
+      const r = land(wm, d, s, wg, offeredIds, line, undefined, shortlist.map((w) => w.key));
+      if (r.outcome !== 'delivered' && r.outcome !== 'held') moveTags.delete(wm.id);
+      return close(d, r.outcome);
+    }
+
+    // 5. Write: the model when it adds something, a code line otherwise.
+    const useWriter = !!ports.model && !codeOnly && (verdict.action === 'stage' || verdict.action === 'ask' || verdict.action === 'do' || signal.kind === 'chat' || signal.kind === 'mail');
+    let draft = useWriter ? await write(signal, d, s, verdict, ev, offered, said) : null;
+    const written = !!draft;
+    if (!draft) draft = templateDraft(signal, verdict, now);
+    if (!draft || draft.kind === 'none') { step(d, 'write', 'Nothing worth putting on the board.'); ledgers.bump(now, 'quiet'); return close(d, 'quiet'); }
+
+    // A widget in view already has a row for this: the fact goes on that row instead of a new note.
+    const shownRow = signal.kind === 'insight' ? null : rowShowing(b, s, sourceIds(signal));
+    if (shownRow?.key && b.widgets?.[shownRow.key] === shownRow.item && (draft.kind === 'place' || (draft.kind === 'note' && !draft.anchor))) {
+      step(d, 'widget_row', 'A widget in view shows this row, so the note sits on it.');
+      draft = { ...draft, kind: 'note', anchor: { widget: shownRow.key }, payload: { ...(draft.payload as Record<string, unknown> | undefined), link: shownRow.row.id } };
+    }
     let { m, g } = build(draft, !written);
     if (!m) { step(d, 'write', 'The move did not have the shape its kind needs.'); ledgers.bump(now, 'blocked'); return close(d, 'blocked'); }
     const factOf = (mv: Move) => fact ?? shown(mv);
@@ -548,6 +627,26 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     const sources: SourceRef[] = [...ev.sources, ...(item ? [{ kind: 'board' as const, id: item.id, label: 'Your note' }] : [])];
     step(d, 'ask', item ? 'They handed an item to Jody.' : 'They asked Jody directly.');
 
+    // "Add the hiring widget": matched by code against the catalog, so it works with no model connected.
+    const wanted = catalog.present ? widgetAsked(signal.text, catalog.cards()) : null;
+    if (wanted) {
+      step(d, 'widget', `They asked for the ${wanted.name} widget.`);
+      const here = `${wanted.name} is already here.`;
+      const added = `Added ${wanted.name}.`;
+      const wg: GroundingContext = { evidence: ev.evidence, computed: [...ev.computed, here, added, wanted.name], allow: [config.principal.name, 'Jody', wanted.name, ...(config.allow_names ?? [])], names: people().map((p) => p.name) };
+      const wm = toMove({ kind: 'widget', anchor: item ? { item: item.id } : { zone: 'to_sort' }, words: { form: 'line', text: added }, payload: { recipe: wanted.key }, why: 'They asked for it.' },
+        { case_id: c.id, instructed: true, rung: 3, deliver_at: null, sources: sources.length ? sources : [{ kind: 'said_by_you', id: signal.id, label: 'You asked' }], history_kind: 'ask' });
+      let r: { outcome: DecisionOutcome } = wm ? land(wm, d, s, wg, offered.map((o) => o.id), added, undefined, [wanted.key]) : { outcome: 'blocked' };
+      if (r.outcome === 'blocked') {
+        // Say plainly why not, rather than nothing.
+        const missing = missingNeeds(wanted, s.access.connected);
+        const text = missing.length ? `${wanted.name} needs a connection first.` : `I could not add ${wanted.name}.`;
+        const sm = toMove({ kind: 'say', words: { form: 'line', text }, payload: { refs: [] }, why: 'They asked.' }, { case_id: c.id, instructed: true, rung: 3, deliver_at: null, sources: [{ kind: 'said_by_you', id: signal.id, label: 'You asked' }], history_kind: 'ask' });
+        if (sm) r = land(sm, d, s, { evidence: [], computed: [text], allow: [wanted.name] }, [], text, undefined);
+      }
+      return close(d, r.outcome === 'delivered' ? 'answered' : r.outcome);
+    }
+
     let draft = await write(signal, d, s, undefined, ev, offered, [], undefined, [signal.text, item ? `About the note: "${itemText(item)}"` : ''].filter(Boolean).join('\n'));
     const byModel = !!draft;
     if (!draft) draft = { kind: 'say', words: { form: 'line', text: 'No model is connected, so this has to wait.' }, payload: { refs: item ? [item.id] : [] }, why: 'They asked.' };
@@ -580,6 +679,45 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     const d = open(signal);
     const item = b.items[g.item];
 
+    if (g.kind === 'widget_added' || g.kind === 'widget_removed' || g.kind === 'widget_pinned' || g.kind === 'widget_row_opened') {
+      const key = (typeof g.detail?.recipe === 'string' ? g.detail.recipe : undefined) ?? recipeKeyOf(item)
+        ?? Object.entries(b.widgets ?? {}).find(([, id]) => id === g.item)?.[0] ?? widgets.keyOfMove(typeof g.detail?.move === 'string' ? g.detail.move : '');
+      const moveId = (typeof g.detail?.move === 'string' ? g.detail.move : undefined) ?? (item ? metaOf(item)?.move : undefined);
+      if (g.kind === 'widget_added') {
+        // They added it by hand: they want it, so Jody never offers that one.
+        if (!g.jodys && key) {
+          const s = await situationNow();
+          widgets.record({ at: signal.at, key, event: 'wanted', tags: contextTags({ situation: s, first_week: firstWeek() }) });
+          step(d, 'widget', 'They added this widget themselves. Jody will not offer it.');
+        }
+      } else if (g.kind === 'widget_removed') {
+        widgets.unpin(g.item);
+        if (g.jodys && key) {
+          // Removing a widget Jody added is a no to that widget, for 30 days.
+          widgets.record({ at: signal.at, key, event: 'removed', ...(moveId ? { move_id: moveId } : {}) });
+          const entry = moveId ? journal.get(moveId) : undefined;
+          if (entry) recordOutcome(entry, 'removed', signal.at);
+          step(d, 'widget', 'They removed a widget Jody added. It is not offered again for 30 days.');
+        } else step(d, 'widget', 'They removed their own widget. Nothing to learn.');
+      } else if (g.kind === 'widget_pinned') {
+        if (g.detail?.pinned === false) { widgets.unpin(g.item); step(d, 'widget', 'Unpinned.'); }
+        else {
+          widgets.pin(g.item, key ?? '', signal.at);
+          step(d, 'widget', 'Pinned: it is refreshed first and never tidied away.');
+          // A quiet refresh, run by the host with its own tools.
+          emit({ type: 'action', move_id: moveId ?? '', item: g.item, action: { label: 'Refresh', kind: 'refresh_widget' } });
+        }
+      } else {
+        const rowId = typeof g.detail?.row === 'string' ? g.detail.row : undefined;
+        if (key) widgets.record({ at: signal.at, key, event: 'row_opened' });
+        const cs = rowId ? (cases.byKey(`event:${rowId}`) ?? cases.byKey(`thread:${rowId}`) ?? cases.byKey(`drive:${rowId}`)) : undefined;
+        const last = cs?.said[cs.said.length - 1];
+        const entry = last ? journal.get(last.move_id) : undefined;
+        if (entry) { recordOutcome(entry, 'opened', signal.at); step(d, 'learn', 'They opened the row a matter is about. Recorded: opened.'); }
+      }
+      return close(d, 'learned');
+    }
+
     if (g.kind === 'handed_to_jody') {
       step(d, 'board', 'Handing an item to Jody is an instruction, however it was done.');
       close(d, 'learned');
@@ -593,6 +731,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       const outcome = g.kind === 'moved_to_zone' && g.detail?.zone === 'eliminate' ? 'declined' : OUTCOME[g.kind];
       if (entry && outcome) {
         const cs = recordOutcome(entry, outcome, signal.at);
+        widgetOutcome(entry, outcome, signal.at);
         step(d, 'learn', `Recorded: ${outcome.replace(/_/g, ' ')}.`);
         const dismissed = outcome === 'removed' || outcome === 'declined' || outcome === 'marked_wrong';
         if (dismissed && cs) {
@@ -613,7 +752,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
           const text = 'Removed. I will flag fewer like this.';
           const say: Move = { ...base, id: newId('mv'), kind: 'say', anchor: { surface: 'bubble' }, words: { form: 'line', text }, payload: { refs: [] }, why: 'They said it was wrong.' };
           for (const mv of [gone, say]) {
-            const v = validate(mv, { board: board(), situation: s, budgets, offered: [], evidence: { evidence: [], computed: [text] } });
+            const v = validate(mv, { board: board(), situation: s, budgets, offered: [], evidence: { evidence: [], computed: [text] }, ...rules() });
             if (v.move && !v.held) deliver(v.move, d, text);
           }
         }
@@ -689,10 +828,12 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       store.delete('held', h.id);
       const b = board();
       const caseItem = cs?.item_id && b.items[cs.item_id] ? cs.item_id : undefined;
-      const v = validate({ ...m, deliver_at: null } as Move, { board: b, situation: s, budgets, offered: [], ...(caseItem ? { case_item: caseItem } : {}), evidence: h.evidence });
+      // A held widget was offered when it was held. It is still checked against what the person did since.
+      const offeredKeys = m.kind === 'widget' && !widgets.blocked(now).includes(m.payload.recipe) ? [m.payload.recipe] : [];
+      const v = validate({ ...m, deliver_at: null } as Move, { board: b, situation: s, budgets, offered: [], ...(caseItem ? { case_item: caseItem } : {}), evidence: h.evidence, ...rules(offeredKeys) });
       d.corrections.push(...v.corrections);
       if (!v.move || v.move.kind === 'none') { step(d, 'release', 'It no longer passes the checks, so it is dropped.'); out.push(close(d, 'blocked')); continue; }
-      if (v.held) { store.put('held', h.id, { ...h, deliver_at: now + 30 * MIN }, { ttl_ms: 7 * DAY, source: 'google' }); continue; }
+      if (v.held) { store.put('held', h.id, { ...h, deliver_at: v.until ?? now + 30 * MIN }, { ttl_ms: 7 * DAY, source: 'google' }); continue; }
       step(d, 'release', m.rung === 2 ? 'Delivered with the brief.' : 'Delivered at a breakpoint.');
       const created = deliver(v.move, d, h.fact);
       loud(v.move, created, d, s, h.evidence);
@@ -705,7 +846,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       const text = briefed === 1 ? 'One thing came in overnight. It is on your board.' : `${briefed} things came in overnight. They are on your board.`;
       const d: Decision = { id: newId('dec'), signal_id: 'brief', signal_kind: 'insight', at: now, title: 'Morning brief', outcome: 'quiet', steps: [], moves: [], corrections: [], presence: [], model_calls: [] };
       const say: Move = { id: newId('mv'), case_id: null, kind: 'say', anchor: { surface: 'bubble' }, words: { form: 'line', text }, payload: { refs }, instructed: false, why: 'The morning brief.', sources: [{ kind: 'ledger', id: 'held', label: 'What Jody held for you' }], reversibility: 'own', autonomy: 'auto', rung: 2, deliver_at: null };
-      const v = validate(say, { board: board(), situation: s, budgets, offered: [], evidence: { evidence: [], computed: [text] } });
+      const v = validate(say, { board: board(), situation: s, budgets, offered: [], evidence: { evidence: [], computed: [text] }, ...rules() });
       if (v.move && !v.held) { deliver(v.move, d, text); step(d, 'brief', `${briefed} held items delivered with one line.`); out.push(close(d, 'delivered')); }
     }
     return out;
@@ -716,8 +857,10 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
     const now = clock.now();
     const b = board();
     const age = (config.note_age_days ?? 7) * DAY;
+    const pinned = new Set(widgets.pinned());
     const old = Object.values(b.items).filter((it) => {
-      if (!isJodys(it)) return false;
+      // A pinned widget is never tidied away.
+      if (!isJodys(it) || pinned.has(it.id)) return false;
       const meta = metaOf(it);
       if (meta?.expires_at != null && meta.expires_at <= now) return true;
       const data = it.data as { faded?: boolean; faded_at?: number; kind?: string; question?: { answered: unknown } };
@@ -736,7 +879,17 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
   let lastTidy = 0;
 
   const api: Mind = {
-    config, journal, cases, ledgers,
+    config, journal, cases, ledgers, widgets,
+    catalog: () => [...catalog.cards()],
+    refreshOrder() {
+      const b = board();
+      const ids = Object.values(b.items).filter((i) => i.type === 'widget' && !i.hidden).map((i) => i.id);
+      for (const id of Object.values(b.widgets ?? {})) if (b.items[id] && !ids.includes(id)) ids.push(id);
+      const pinned = widgets.pinned();
+      const inRect = (id: string) => { const it = b.items[id]!; const v = b.view; return !!v && it.x < v.x + v.w && it.x + it.w > v.x && it.y < v.y + v.h && it.y + it.h > v.y; };
+      const rank = (id: string) => (pinned.includes(id) ? 0 : inRect(id) ? 1 : 2);
+      return ids.map((id, i) => ({ id, i })).sort((x, y) => rank(x.id) - rank(y.id) || x.i - y.i).map((x) => x.id);
+    },
     async ingest(signal) {
       if (signal.kind === 'board') return gesture(signal);
       if (signal.kind === 'ask') return answer(signal);
@@ -784,6 +937,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       const ops = txn.ops.filter((o) => (o.op === 'add' ? !b.items[o.item.id] : o.op === 'reorder' ? true : !!b.items[o.id]));
       if (ops.length) ports.board.apply({ ...txn, ops });
       const cs = recordOutcome(entry, 'undone', now);
+      widgetOutcome(entry, 'undone', now);
       if (cs) cases.save({ ...cs, item_id: cs.item_id && entry.created.includes(cs.item_id) ? null : cs.item_id, quiet_until: now + 7 * DAY });
       return true;
     },
@@ -795,7 +949,7 @@ export function createMind(ports: Ports, config: MindConfig): Mind {
       ports.board.apply(agentTxn(ops, accept ? 'Accepted Jody\'s proposal' : 'Declined Jody\'s proposal'));
       const moveId = metaOf(ghost)?.move;
       const entry = moveId ? journal.get(moveId) : undefined;
-      if (entry) recordOutcome(entry, accept ? 'approved_unchanged' : 'declined', clock.now());
+      if (entry) { recordOutcome(entry, accept ? 'approved_unchanged' : 'declined', clock.now()); widgetOutcome(entry, accept ? 'approved_unchanged' : 'declined', clock.now()); }
       return true;
     },
     act(item_id) {

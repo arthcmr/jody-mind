@@ -8,7 +8,8 @@ import { isJodys, type BoardSnapshot, type Item, type JodyMeta, type Op } from '
 import type { Anchor, Compiled, Move, MoveOf, Presence } from '../types/move.js';
 import { newId } from '../util/text.js';
 import { agentTxn, applyOps, invertOps } from './ops.js';
-import { SIZE, beside, freeSpot, inView, zoneRect } from './placement.js';
+import { SIZE, beside, freeSpot, inView, widgetSpot, zoneRect } from './placement.js';
+import { DAY } from '../util/time.js';
 
 export interface CompileOptions {
   now: number;
@@ -16,12 +17,15 @@ export interface CompileOptions {
   metaIn?: 'item' | 'data';
   /** Undo toast time for automatic moves. */
   toast_ms?: number;
+  /** The catalog card for a recipe key, for a new widget's default size and name. */
+  card?: (key: string) => { name: string; size: { w: number; h: number } } | undefined;
 }
 
 const LABEL: Record<Move['kind'], string> = {
   none: '', act: 'Jody acted', note: 'Jody left a note', place: 'Jody added a note', refresh: 'Jody updated a card',
   ask: 'Jody asked', prepare: 'Jody prepared work', propose: 'Jody proposed a change', gather: 'Jody gathered things',
   page: 'Jody wrote a page', say: 'Jody said', notify: 'Jody notified', retire: 'Jody tidied its notes',
+  widget: 'Jody added a widget',
 };
 
 export function anchorItem(anchor: Anchor | undefined, board: BoardSnapshot): Item | undefined {
@@ -142,6 +146,19 @@ export function compile(move: Move, board: BoardSnapshot, opts: CompileOptions):
       add(mk('doc', { ...spot(SIZE.doc.w, SIZE.doc.h), ...SIZE.doc }, { title: p.title, body_md: p.body_md, folder: p.folder, ...(text ? { pointer: text } : {}) }));
       break;
     }
+    case 'widget': {
+      const p = move.payload;
+      const card = opts.card?.(p.recipe);
+      const size = p.size ?? card?.size ?? SIZE.widget;
+      const a = move.anchor;
+      const at = widgetSpot(board, size, a && 'section' in a ? { ...(target ? { section: target } : {}) } : target ? { item: target } : a && 'zone' in a ? { zone: a.zone } : {});
+      const item = mk('widget', { ...at, w: size.w, h: size.h }, { recipe: p.recipe, ...(p.params ? { params: p.params } : {}) });
+      if (move.autonomy === 'auto') add(item);
+      // Not asked for: a ghost where the widget would go. Accept applies the stored add.
+      else add(mk('proposal', { ...at, w: size.w, h: size.h }, { text, preview: 'ghost', widget: p.recipe, ...(card ? { title: card.name } : {}) }, {},
+        { state: 'proposed', change: [{ op: 'add', item }], preview: 'ghost', expires_at: opts.now + 7 * DAY }));
+      break;
+    }
     case 'retire': {
       for (const id of move.payload.items) {
         const it = board.items[id];
@@ -166,10 +183,15 @@ export function compile(move: Move, board: BoardSnapshot, opts: CompileOptions):
     const before = board.items[id];
     if (before && (before.x !== it.x || before.y !== it.y)) presence.glide.push(id);
   }
-  if (move.autonomy === 'auto' && ops.length && (move.kind === 'act' || move.reversibility !== 'own'))
-    presence.toast = { title: move.kind === 'act' ? (text || (move as MoveOf<'act'>).payload.label) : LABEL[move.kind], undo: true, ms: opts.toast_ms ?? 8000 };
+  // An act anchored to an item it does not change points at it: "it is already here".
+  if (move.kind === 'act' && target && !touched.includes(target.id)) {
+    presence.reveal = target.id;
+    if (inView(board, target)) presence.cursor.push({ to: { item: target.id } });
+  }
+  if (move.autonomy === 'auto' && ops.length && (move.kind === 'act' || move.kind === 'widget' || move.reversibility !== 'own'))
+    presence.toast = { title: move.kind === 'act' ? (text || (move as MoveOf<'act'>).payload.label) : move.kind === 'widget' ? (text || LABEL.widget) : LABEL[move.kind], undo: true, ms: opts.toast_ms ?? 8000 };
 
-  const label = move.kind === 'act' ? move.payload.label : LABEL[move.kind];
+  const label = move.kind === 'act' ? move.payload.label : move.kind === 'widget' && move.autonomy !== 'auto' ? 'Jody proposed a widget' : LABEL[move.kind];
   const txn = agentTxn(ops, label);
   return { move, txn, inverse: agentTxn(invertOps(board, ops), `Undo: ${label}`), presence, created };
 }

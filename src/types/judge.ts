@@ -17,7 +17,8 @@ export interface Verdict {
   deadline: number | null;
   sure: Sure;
   action: Action;
-  intent: { kind: MoveKind; anchor: Anchor | 'new' };
+  /** `recipe` is set only for kind 'widget': the catalog key from `widget_new:<key>`. */
+  intent: { kind: MoveKind; anchor: Anchor | 'new'; recipe?: string };
   reason: string;
 }
 
@@ -59,6 +60,8 @@ export interface Situation {
   board: {
     jody_items_in_view: number; needs_you: number; open_questions: number;
     last_outputs: { kind: string; at: number; skeleton: string }[];
+    /** Widgets on the board, in view first. Empty when the board has none. */
+    widgets?: import('./catalog.js').WidgetReading[];
   };
   budgets: { nudges_today: number; minutes_since_nudge: number | null; questions_today: number; reactions_today: number };
   principal: { name: string; role: string; style: StyleProfile };
@@ -108,4 +111,6 @@ export interface SituationInput {
   last_outputs: { kind: string; at: number; skeleton: string }[];
   access: { connected: string[]; missing: string[] };
   holidays?: string[];
+  /** The widget library, for names and needs. Optional. */
+  catalog?: import('./catalog.js').WidgetCard[];
 }

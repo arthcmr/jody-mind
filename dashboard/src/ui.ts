@@ -1,4 +1,6 @@
+import type { Decision } from '../../src/index.js';
 import { h, icon } from './dom.js';
+import { gateName, plain } from './words.js';
 
 export const pageHeader = (title: string, sub: string, ...right: (Node | null)[]): HTMLElement =>
   h('header', { class: 'page-head' },
@@ -30,3 +32,11 @@ export function select<T extends string>(options: { value: T; text: string }[], 
   s.value = value;
   return s;
 }
+
+/** The steps a decision went through, in order. The widget shortlist shows its keys as chips. */
+export const gateList = (d: Decision): HTMLElement =>
+  h('ol', { class: 'gates' }, d.steps.map((x) => h('li', {},
+    h('span', { class: 'gate', text: gateName(x.step) }),
+    x.step === 'shortlist' && d.shortlist?.length
+      ? h('span', { class: 'gate-detail' }, 'Code picked these cards for the Judge to choose from: ', h('span', { class: 'chips inline' }, d.shortlist.map((k) => h('span', { class: 'chip', text: k }))))
+      : h('span', { class: 'gate-detail', text: plain(x.detail) }))));

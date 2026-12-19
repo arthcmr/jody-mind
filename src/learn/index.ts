@@ -2,6 +2,7 @@ export * from './shifts.js';
 export * from './reliability.js';
 export * from './decay.js';
 export * from './style.js';
+export * from './widgets.js';
 
 import { earned } from '../moves/autonomy.js';
 import type { Outcome } from '../ledgers/ledgers.js';

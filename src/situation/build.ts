@@ -6,6 +6,9 @@ import { isJodys, type BoardSnapshot, type Item, type Rect } from '../types/boar
 import type { DayKind, DayPart, EventRef, Situation, SituationInput } from '../types/judge.js';
 import type { CalEvent } from '../types/world.js';
 import { DAY, MIN, hm, local, nextLocalTime } from '../util/time.js';
+import type { WidgetCard, WidgetReading } from '../types/catalog.js';
+import { WIDGET_LIMITS, missingNeeds, recipeKeyOf } from '../catalog/catalog.js';
+import { truncateWords } from '../util/text.js';
 
 const STERILE = /\b(board meeting|board of directors|investor pitch|pitch to|all[- ]hands|offsite)\b/i;
 const BOARD_WEEK = /\bboard (meeting|prep|deck)\b/i;
@@ -26,6 +29,27 @@ const ref = (e: CalEvent, selfEmail: string): EventRef =>
   ({ id: e.id, title: e.title, start: e.start, end: e.end, external: isExternal(e, selfEmail) });
 
 const inRect = (i: Item, v: Rect) => i.x < v.x + v.w && i.x + i.w > v.x && i.y < v.y + v.h && i.y + i.h > v.y;
+
+/** Every widget on the board with what it shows, in view first, then in z-order. */
+export function widgetReadings(board: BoardSnapshot, o: { catalog?: readonly WidgetCard[]; connected?: readonly string[] } = {}): WidgetReading[] {
+  const byItem = new Map<string, string>();
+  for (const id of board.order) { const it = board.items[id]; if (it?.type === 'widget') { const k = recipeKeyOf(it); if (k) byItem.set(id, k); } }
+  for (const [key, id] of Object.entries(board.widgets ?? {})) if (board.items[id] && !byItem.has(id)) byItem.set(id, key);
+  const out: WidgetReading[] = [];
+  for (const [item, key] of byItem) {
+    const it = board.items[item]!;
+    if (it.hidden) continue;
+    const card = o.catalog?.find((c) => c.key === key);
+    const d = board.digests?.[item];
+    const needs = card && o.connected ? missingNeeds(card, o.connected) : [];
+    out.push({
+      key, item, name: card?.name ?? key, in_view: !!board.view && inRect(it, board.view),
+      ...(d ? { text: truncateWords(d.text, WIDGET_LIMITS.digest_words), state: d.state, fresh_at: d.fresh_at } : {}),
+      ...(needs.length ? { needs } : {}),
+    });
+  }
+  return [...out.filter((w) => w.in_view), ...out.filter((w) => !w.in_view)];
+}
 
 export function boardReading(board: BoardSnapshot): { in_view: string[]; jody_in_view: number; needs_you: number; open_questions: number } {
   const items = Object.values(board.items).filter((i) => !i.hidden);
@@ -79,6 +103,7 @@ export function buildSituation(input: SituationInput): Situation {
   const breakpoint = !current && !focus && (!!ended || justOpened || (a.tab_in_front && away >= 15));
 
   const br = boardReading(input.board);
+  const widgets = widgetReadings(input.board, { ...(input.catalog ? { catalog: input.catalog } : {}), connected: input.access.connected });
   const reachableNow = working && !current && !focus && !a.meeting_tab_in_front;
   const skipDay = (d: { weekday: string; date: string }) =>
     d.weekday === 'Saturday' || d.weekday === 'Sunday' || (input.holidays ?? []).includes(d.date);
@@ -104,7 +129,10 @@ export function buildSituation(input: SituationInput): Situation {
       tab_in_front: a.tab_in_front, minutes_since_last_seen: away, typing_to_jody: a.typing_to_jody,
       meeting_tab_in_front: a.meeting_tab_in_front, breakpoint, looking_at: a.tab_in_front ? br.in_view : [],
     },
-    board: { jody_items_in_view: br.jody_in_view, needs_you: br.needs_you, open_questions: br.open_questions, last_outputs: input.last_outputs.slice(-5) },
+    board: {
+      jody_items_in_view: br.jody_in_view, needs_you: br.needs_you, open_questions: br.open_questions, last_outputs: input.last_outputs.slice(-5),
+      ...(widgets.length ? { widgets } : {}),
+    },
     budgets: {
       nudges_today: input.counters.nudges_today,
       minutes_since_nudge: input.counters.last_nudge_at == null ? null : Math.round((now - input.counters.last_nudge_at) / MIN),
@@ -117,6 +145,31 @@ export function buildSituation(input: SituationInput): Situation {
   };
 }
 
+const NEED_NAME: Record<string, string> = { gcal: 'Calendar', gmail: 'Gmail', gdrive: 'Drive', page: 'the page', slack: 'Slack' };
+
+/**
+ * What the widgets show, for the prompt: four lines at most and about 120 tokens, widgets in view
+ * first. Only widgets the host gave a digest for are listed, so a host without digests adds nothing.
+ */
+export function describeWidgets(widgets: readonly WidgetReading[]): string[] {
+  let budget = WIDGET_LIMITS.board_tokens * 4;
+  const take = (parts: string[]): string[] => {
+    const kept: string[] = [];
+    for (const p of parts) { if (p.length + 2 > budget) break; kept.push(p); budget -= p.length + 2; }
+    return kept;
+  };
+  const shown = (w: WidgetReading) => (w.state === 'ok' || w.state === 'empty') && !!w.text;
+  const entry = (w: WidgetReading) => `${w.name} (${w.text!.replace(/\.$/, '')})`;
+  const seen = take(widgets.filter((w) => w.in_view && shown(w)).map(entry));
+  const away = take(widgets.filter((w) => !w.in_view && shown(w)).map(entry));
+  const off = take(widgets.filter((w) => w.state === 'disconnected').map((w) => `${w.name} needs ${w.needs?.length ? w.needs.map((n) => NEED_NAME[n] ?? n).join(' and ') : 'a connection'}`));
+  return [
+    seen.length ? `On the board: ${seen.join('; ')}.` : '',
+    away.length ? `Not in view: ${away.join('; ')}.` : '',
+    off.length ? `Widget not connected: ${off.join('; ')}.` : '',
+  ].filter(Boolean).slice(0, WIDGET_LIMITS.board_lines);
+}
+
 /** A few lines for the prompt. Stable wording so the prefix before it stays cached. */
 export function describeSituation(s: Situation): string {
   const c = s.calendar;
@@ -126,6 +179,7 @@ export function describeSituation(s: Situation): string {
     c.next ? `Next: ${c.next.title} in ${c.minutes_to_next} minutes.` : 'Nothing else on the calendar today.',
     `Week: ${c.week_kind.replace('_', ' ')}.`,
     `Board: ${s.board.needs_you} waiting on them, ${s.board.open_questions} open questions.`,
+    ...describeWidgets(s.board.widgets ?? []),
     `Today so far: ${s.budgets.nudges_today} nudges, ${s.budgets.questions_today} questions.`,
     s.access.missing.length ? `Not connected: ${s.access.missing.join(', ')}. Say so rather than guess.` : '',
   ];

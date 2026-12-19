@@ -16,6 +16,7 @@ export interface Prior {
 }
 
 export const PRIORS: Prior[] = [
+  { id: 'actions.widget_is_rare', group: 'actions', when: 'a widget could be added to the board', default: 'Rarely. One unrequested widget a day at most, offered as a proposal, never while another proposal waits.', enforced_by: 'code', where: 'moves/validate.ts M14, M15' },
   { id: 'time.no_meetings_outside_hours', group: 'time', when: 'proposing a meeting time', default: 'Inside working hours for both people, not over midday.', enforced_by: 'code', where: 'detectors/slots.ts' },
   { id: 'time.friday_afternoon', group: 'time', when: 'a new ask on Friday afternoon or the day before a holiday', default: 'Hold it for the next working morning unless it has a deadline before then.', enforced_by: 'code', where: 'judge/rung.ts next_reachable' },
   { id: 'time.tomorrow_on_friday', group: 'time', when: '"tomorrow" is said on a Friday about work', default: 'It means Monday.', enforced_by: 'judge', triggers: ['tomorrow'] },

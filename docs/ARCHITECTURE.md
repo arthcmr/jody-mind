@@ -1,6 +1,6 @@
 # Jody mind: Architecture
 
-As the code stands on 2026-12-18 (PT). Names are real exports; see `FEATURE_MAP.md` for files.
+As the code stands on 2026-12-18 (PT), with Phase I (the widget catalog) added on 2026-12-19 (PT). Names are real exports; see `FEATURE_MAP.md` for files.
 
 ## 1. Stack and constraints
 
@@ -18,7 +18,8 @@ jody-mind/
     index.ts            public barrel
     mind.ts             createMind: the pipeline
     ports.ts            what a host supplies
-    types/              board, world, move, judge
+    types/              board, world, move, judge, catalog
+    catalog/            the widget library as data: cards, shortlist, widget ledger, schema check
     situation/          buildSituation: the present moment
     priors/             noise gate and office-sense data
     cases/              one matter, one voice
@@ -32,7 +33,7 @@ jody-mind/
     openrouter/         ModelPort over fetch, lanes
     server/             starter keys, fleet counts
     sim/                simulated host, scripted model, simulated day
-    scenarios/          90 executable records
+    scenarios/          104 executable records
     util/               text and time helpers
   tests/                one file per area, plus helpers.ts
   scripts/              check-pure.mjs
@@ -52,12 +53,13 @@ The pipeline, step by step. "Code" means no model. "Model" means one call, with 
 | 1 | Noise gate | Code | `signalNoise` ends newsletters, receipts, no-reply, own mail, personal and all-day entries, unaddressed channel chat. An automatic reply on a thread Jody is waiting on becomes a quiet note instead. |
 | 2 | Situation | Code | `buildSituation` from the calendar, attention, board, counters and config. |
 | 3 | Case | Code | `cases.attach` joins or opens the case. A cancelled meeting retires its prep here. |
-| 4 | Already knows | Code | `alreadyKnows`, plus the org map owner check. May end the signal or close the case. |
-| 5 | Judge | Model, else code | `judgeRequest` returns fixed words (stakes, needs_them, sure, deadline, action, intent). A bad or missing reply falls back to `heuristicVerdict`. Detector findings marked `model: 'none'` skip the model. |
+| 4 | Already knows | Code | `alreadyKnows`, plus the org map owner check. May end the signal or close the case. A fresh digest of a widget in view can also say the person already sees it. |
+| 4a | Widget shortlist | Code | With a catalog port, `contextTags` reads the moment and `shortlistWidgets` picks five cards at most. Skipped when a widget was already offered today or a proposal of Jody's is unanswered. Traced as `shortlist`. |
+| 5 | Judge | Model, else code | `judgeRequest` returns fixed words (stakes, needs_them, sure, deadline, action, intent). A bad or missing reply falls back to `heuristicVerdict`. Detector findings marked `model: 'none'` skip the model. The prompt carries the shortlist as "Could add" lines, and the Judge may answer `widget_new:<key>`. |
 | 6 | Rung | Code | `rule()` with the learned `rung_shift`. A thread they already read is capped at rung 1. Rung 0 ends the signal. A dismissed case stays quiet for seven days below rung 4. |
-| 7 | Write | Model, else code | `writerRequest` returns one move as JSON. With no model, or no usable reply, `templateDraft` builds a line from the signal's own fields. |
+| 7 | Write | Model, else code | `writerRequest` returns one move as JSON. With no model, or no usable reply, `templateDraft` builds a line from the signal's own fields. A `widget_new` choice skips this step: code builds the `widget` move from the card (the key must be on the shortlist, or there is no move). A draft that would be a new sticky or a loose note becomes a note on a widget row when a fresh widget in view already shows that row. |
 | 8 | Fill | Code | `toMove` sets id, case, reversibility (`reversibilityOf`), autonomy (`resolveAutonomy`, `earned`), rung, delivery time. |
-| 9 | Validate | Code | `validate` runs M1 to M13. May correct, hold, or block. |
+| 9 | Validate | Code | `validate` runs M1 to M16 (M14 catalog, M15 widget budget, M16 refresh shape). May correct, hold, or block. |
 | 10 | Repair | Model, then code | If grounding blocked a written move: one rewrite without the missing words. Still blocked: a code line, but only at rung 3 or higher. Otherwise nothing is said. |
 | 11 | Hold or deliver | Code | A delivery time in the future, or a validator hold, stores a `held` row. Otherwise `compile` builds the transaction. |
 | 12 | Apply | Host, via port | `ports.board.apply(txn)` with source `agent`. |
@@ -66,9 +68,9 @@ The pipeline, step by step. "Code" means no model. "Model" means one call, with 
 
 Other entry points:
 
-- `gesture`: `handed_to_jody` becomes an `ask`. A gesture on a Jody item is recorded as an outcome (and may trigger the "wrong" flow). `created` and `edited` on the person's item wait in memory for stillness. `removed` closes the item's case.
-- `answer`: instructed, rung 3, skips steps 1, 4, 5 and 6. Writer, then validate, one repair, then a plain apology line.
-- `tick()`: sweeps expired rows, `release` (due held moves), `react` (settled board items through the watcher), and once a day `tidy` (fades notes older than 7 days).
+- `gesture`: `handed_to_jody` becomes an `ask`. A gesture on a Jody item is recorded as an outcome (and may trigger the "wrong" flow). `created` and `edited` on the person's item wait in memory for stillness. `removed` closes the item's case. The four widget gestures (`widget_added`, `widget_removed`, `widget_pinned`, `widget_row_opened`) write the widget ledger and, for a pin, emit a `refresh_widget` action. Removing a widget Jody added and opening a row a matter is about are also recorded as outcomes.
+- `answer`: instructed, rung 3, skips steps 1, 4, 5 and 6. If the text names a catalog widget (`widgetAsked`, code), the `widget` move is built and validated with no writer. Otherwise: writer, then validate, one repair, then a plain apology line.
+- `tick()`: sweeps expired rows, `release` (due held moves), `react` (settled board items through the watcher), and once a day `tidy` (fades notes older than 7 days, but never a pinned widget).
 - `scan()`: runs `config.detectors` over 14 days either side, and sends each finding through the pipeline.
 
 Model calls per signal: none for noise, for a thing they already know, for code findings and for rung 0 by code. One judge call otherwise. At most two writer calls (the first and one repair). A typed ask is at most two writer calls.
@@ -78,6 +80,8 @@ Model calls per signal: none for noise, for a thing they already know, for code 
 **Move** (`src/types/move.ts`). `{ id, kind, case_id, anchor?, words?, private?, instructed, why, sources, reversibility, autonomy, rung, deliver_at, payload }`. `reversibility` is `own`, `reversible` or `outward`. `autonomy` is `auto`, `ask` or `suggest`. `rung` is 0 to 5. The payload depends on the kind.
 
 **Item, Op, Txn** (`src/types/board.ts`). Mirrors the kit. An item has geometry, `by` ("you" or "jody"), `born`, optional `jody` meta (`JodyMeta`), and `data`. Ops are `patch`, `add`, `remove`, `reorder`. A transaction has ops, a label, an undo mode and a source. Where the meta lives is `metaIn: 'item' | 'data'`.
+
+**Widget card and digest** (`src/types/catalog.ts`). A `WidgetCard` is one widget in the library: key, name, `use_when`, `shows`, `needs`, `tags`, size, `singleton`, `uses_model`, and optional `accepts` and `params` (JSON Schema subsets). A `WidgetDigest` is what a widget shows now: `text`, up to eight `rows` (`id`, `label`), `state` and `fresh_at`. Digests come in `BoardSnapshot.digests` by widget item id, on every call, and are never stored by the mind. A `widget` move is `{ recipe, params?, size? }`; asked for it compiles to one `add` of a widget item, otherwise to a ghost proposal that holds the stored `add`.
 
 **Signal** (`src/types/world.ts`). One of: `mail`, `calendar` (created, updated, starting, ended, cancelled), `chat`, `board` (a `BoardSignal`), `ask`, `insight` (a detector finding).
 
@@ -106,6 +110,9 @@ Model calls per signal: none for noise, for a thing they already know, for code 
 | `verdict` | `src/mind.ts` | 30 days | `jody` |
 | `rung_shift` | `src/mind.ts`, `src/learn/shifts.ts` | 30 days | `jody` |
 | `learn_run` | `src/learn/shifts.ts` | 30 days | `jody` |
+| `widget_event` | `src/catalog/events.ts` | 30 days; a `wanted` event is `confirmed` and does not expire | `jody` |
+| `widget_pin` | `src/catalog/events.ts` | 30 days; `confirmed`, so a pin does not expire | `jody` |
+| `widget_tags` | `src/catalog/events.ts` | 30 days (one row per local day) | `jody` |
 
 ## 5. Ports
 
@@ -119,10 +126,11 @@ A host passes a `Ports` object (`src/ports.ts`). The mind has no other way to re
 | `MailPort` | `threadState(id)`, `recent?(since)` | Without `recent`, mail detectors stay quiet. No message text is needed for detectors. |
 | `PeoplePort` | `all()`, `byEmail(email)` | The org map. |
 | `AttentionPort` | `read()` | Tab in front, last seen, typing, meeting tab. |
+| `CatalogPort` (optional) | `widgets()`, `version()` | The widget library as data. The mind checks each card once per `version()` and skips a bad one. Absent means the mind behaves as before Phase I: it refreshes widgets it finds on the board, unchecked, and never offers a new one. |
 | `DerivedStore` | `get`, `list`, `put`, `delete`, `sweep`, `forget` | Every row expires. `forget(source)` empties a source. |
 | `ModelPort` (optional) | `complete(req)` | Absent means no model. `trace` is also optional and never gets text or keys. |
 
-Config (`MindConfig`) adds the principal, time zone, `metaIn`, budgets, rung table, wake-up rules, access list, holidays, detectors, `settle_ms`, `note_age_days`, `allow_names` and judge examples.
+Config (`MindConfig`) adds the principal, time zone, `metaIn`, budgets, rung table, wake-up rules, access list, holidays, detectors, `settle_ms`, `note_age_days`, `allow_names`, judge examples and `first_week_until`. The board snapshot may also carry `digests`.
 
 ## 6. What runs where
 
@@ -145,7 +153,7 @@ Neither function has an HTTP handler or a deployment in this package.
 - **Trace.** `ports.trace` receives step names and ids only. `OpenRouter onUsage` receives counts, lane, model name, cost and time.
 - **No content on the server.** See section 6.
 - **Zero data retention.** Every lane asks for zero data retention endpoints and no data collection, except `enrich` (`zdr: false`).
-- **Thirty day limit.** The reference store caps every row at 30 days. `forget(source)` deletes everything from a disconnected source, except rows marked `confirmed` (facts the person confirmed). Journal entries keep ids and labels, not quotes.
+- **Thirty day limit.** The reference store caps every row at 30 days. `forget(source)` deletes everything from a disconnected source, except rows marked `confirmed` (facts the person confirmed; the widget ledger keeps two of those, a widget the person added themselves and their pins, see MD-28). Journal entries keep ids and labels, not quotes.
 - **Grounding.** A move cannot show a number, time, day, month or name that is not in the evidence it was given (M6). The first word of a sentence counts as a name only when it reads like one; see `docs/DECISIONS.md` MD-09 for the trade-off.
 - **Nothing outward without a tap.** M9 makes an uninstructed outward move wait.
 - **Private things.** A move about a person is private: held during a meeting, never in a notification (M8).
@@ -154,8 +162,9 @@ Neither function has an HTTP handler or a deployment in this package.
 ## 8. Performance notes
 
 - Model calls per signal: none for noise and code findings; one judge call; at most two writer calls (one write, one repair). Typed asks: at most two writer calls.
+- The widget catalog never enters a prompt in full: at most five "Could add" lines and four board lines, whatever the library size, so the cached prefix does not change when the library does.
 - The system prompts are stable and marked cacheable (`cache: true`), and `session_id` keeps routing sticky so the prefix is reused. Everything that changes goes in the user message.
 - The situation is built once per signal from one calendar read (a day back to seven ahead). `tick()` reads two more windows when it has work.
 - `scan()` reads 14 days either side and runs all detectors in one pass, with no model.
 - The decision log is capped at 1000 in memory. The store sweep runs on every `tick()`.
-- The pure core runs in a worker or an offscreen document without a DOM. Test runs of the whole suite take well under a second (1298 tests, about 0.2 seconds of test time on 2026-12-18).
+- The pure core runs in a worker or an offscreen document without a DOM. Test runs of the whole suite take well under a second (1823 tests, 488 ms in all on 2026-12-19).

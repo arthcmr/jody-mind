@@ -18,7 +18,7 @@ import type { NeedsThem, Situation, Stakes, Sure, Verdict } from '../types/judge
 import type { Attendee, CalEvent, MailMessage, Person, Response, Role } from '../types/world.js';
 import { newId, wordCount } from '../util/text.js';
 
-export type ScenarioGroup = 'MV' | 'JD' | 'AK' | 'CS' | 'GR' | 'IN' | 'FW';
+export type ScenarioGroup = 'MV' | 'JD' | 'AK' | 'CS' | 'GR' | 'IN' | 'FW' | 'WG';
 export interface Outcome { pass: boolean; got: string }
 
 export interface Scenario {

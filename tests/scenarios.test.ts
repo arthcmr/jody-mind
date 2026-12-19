@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIOS, runOne, runScenarios, summarize } from '../src/scenarios/index.js';
 import { checks } from '../src/scenarios/types.js';
 
-const COUNTS: Record<string, number> = { MV: 20, JD: 16, AK: 9, CS: 16, GR: 6, IN: 13, FW: 10 };
+const COUNTS: Record<string, number> = { MV: 20, JD: 16, AK: 9, CS: 16, GR: 6, IN: 13, FW: 10, WG: 14 };
 /** The records the bank marks holdout (SCENARIOS.md, "Holdout: yes"). */
 const HOLDOUT = [
   'MV-04', 'MV-08', 'MV-12', 'MV-16', 'MV-20', 'JD-04', 'JD-08', 'JD-12', 'JD-16', 'AK-04', 'AK-08',
@@ -10,12 +10,12 @@ const HOLDOUT = [
 ];
 
 describe('the scenario bank', () => {
-  it('has all 90 ids, once each', () => {
+  it('has all 104 ids, once each', () => {
     const want = Object.entries(COUNTS).flatMap(([g, n]) => Array.from({ length: n }, (_, i) => `${g}-${String(i + 1).padStart(2, '0')}`));
     const got = SCENARIOS.map((s) => s.id);
     expect(new Set(got).size).toBe(got.length);
     expect([...got].sort()).toEqual([...want].sort());
-    expect(got).toHaveLength(90);
+    expect(got).toHaveLength(104);
   });
 
   it('has the group counts of the bank', () => {
@@ -57,7 +57,7 @@ describe('the scenario suite, run against the real code', () => {
     console.info(`by group: ${Object.entries(summary.by_group).map(([g, t]) => `${g} ${t.passed}/${t.total} (${t.skipped} skipped)`).join(', ')}`);
     for (const s of skips) console.info(`skipped ${s.id}: ${s.skip}`);
     expect(failures.map((r) => `${r.id}: ${r.detail}`), 'records that fail').toEqual([]);
-    expect(summary.total).toBe(90);
+    expect(summary.total).toBe(104);
     expect(summary.holdout.total).toBe(21);
   });
 

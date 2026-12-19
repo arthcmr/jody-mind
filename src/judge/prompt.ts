@@ -10,6 +10,9 @@ import type { ZoneName } from '../types/board.js';
 import { describeSituation } from '../situation/build.js';
 import { CAPS } from '../moves/caps.js';
 import type { Prior } from '../priors/priors.js';
+import type { WidgetCard } from '../types/catalog.js';
+import { WIDGET_LIMITS } from '../catalog/catalog.js';
+import { describeShortlist } from '../catalog/shortlist.js';
 
 const STAKES: Stakes[] = ['trivial', 'routine', 'matters', 'serious', 'critical'];
 const NEEDS: NeedsThem[] = ['no', 'fyi', 'their_call', 'only_they_can'];
@@ -28,7 +31,7 @@ needs_them: does it need this person in particular.
 sure: how well the evidence supports your reading. guess, likely or sure. If you are filling a gap, say guess.
 action: do (reversible and theirs to delegate), stage (prepare it and leave the last step to them), ask (one closed question), tell (a fact), hold (wait for more), none.
 deadline: an ISO 8601 time only when the text states one or the calendar fixes one. Otherwise null. Never invent one.
-intent: the kind of move that fits, and where it belongs: the id of an offered item, "new", "zone:<name>" or "widget:<key>".
+intent: the kind of move that fits, and where it belongs: the id of an offered item, "new", "zone:<name>" or "widget:<key>". To add a widget from a "Could add" list, the kind is widget and the anchor is "widget_new:<key>".
 
 Rules of the office:
 - Most things need nothing. "none" is the common answer and a good one.
@@ -36,6 +39,7 @@ Rules of the office:
 - Being on CC is for information.
 - If it belongs to someone else, it is fyi at most.
 - Never infer health, family or motive.
+- Adding a widget is rare. Choose it only when the list offers one that fits a matter that will run for days.
 Return only the JSON object.`;
 
 export const JUDGE_SCHEMA = {
@@ -67,6 +71,8 @@ export interface JudgeInput {
   offered: { id: string; text: string }[];
   priors: Prior[];
   examples: { text: string; verdict: string }[];
+  /** The widget shortlist, five at most. Empty or absent when nothing fits or the widget budget is spent. */
+  could_add?: readonly WidgetCard[];
   escalate?: boolean;
   session_id?: string;
   tag?: string;
@@ -80,6 +86,7 @@ export function judgeRequest(i: JudgeInput): ModelRequest {
     i.case_title ? `This belongs to an open matter: ${i.case_title}.` : '',
     i.already_said.length ? `Jody already said:\n${i.already_said.map((s) => `- ${s}`).join('\n')}` : '',
     i.offered.length ? `Items it could belong beside:\n${i.offered.map((o) => `- ${o.id}: ${o.text}`).join('\n')}` : 'No existing item fits.',
+    describeShortlist((i.could_add ?? []).slice(0, WIDGET_LIMITS.candidates)),
     `From: ${i.from}\n---\n${i.text.slice(0, 4000)}\n---`,
   ];
   return {
@@ -117,12 +124,17 @@ export function parseVerdict(json: unknown, offered: string[]): Verdict | null {
   const o = obj(json);
   if (!o) return null;
   const stakes = oneOf(o.stakes, STAKES), needs = oneOf(o.needs_them, NEEDS), sure = oneOf(o.sure, SURE), action = oneOf(o.action, ACTIONS);
-  const kind = oneOf(o.intent_kind, JUDGE_MOVE_KINDS as readonly MoveKind[]) ?? 'none';
+  let kind = oneOf(o.intent_kind, JUDGE_MOVE_KINDS as readonly MoveKind[]) ?? 'none';
   if (!stakes || !needs || !sure || !action) return null;
+  // "widget_new:<key>" names a catalog card. The key is checked against the shortlist by the caller, never trusted here.
+  const rawAnchor = str(o.intent_anchor).trim();
+  const named = rawAnchor.startsWith('widget_new:');
+  if (named) kind = 'widget';
+  const recipe = named ? rawAnchor.slice('widget_new:'.length).trim().slice(0, 60) : '';
   const at = typeof o.deadline === 'string' ? Date.parse(o.deadline) : NaN;
   return {
     situation: str(o.situation), stakes, needs_them: needs, deadline: Number.isFinite(at) ? at : null, sure, action,
-    intent: { kind, anchor: parseAnchor(o.intent_anchor, offered) }, reason: str(o.reason),
+    intent: kind === 'widget' ? { kind, anchor: 'new', recipe } : { kind, anchor: parseAnchor(o.intent_anchor, offered) }, reason: str(o.reason),
   };
 }
 

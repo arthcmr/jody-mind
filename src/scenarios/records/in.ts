@@ -1,12 +1,13 @@
 /** IN: gestures as input. These run the full mind on the simulated host: a gesture is a board signal and the mind decides what to do with it. */
 import { createScriptedModel } from '../../sim/host.js';
+import { SIM_CATALOG, SIM_EXTRA_CARDS } from '../../sim/catalog.js';
 import { resolveAutonomy } from '../../moves/autonomy.js';
 import { earned } from '../../moves/autonomy.js';
 import { styleFrom } from '../../learn/style.js';
 import { HOUR, MIN, DAY } from '../../util/time.js';
 import type { Signal } from '../../types/world.js';
 import {
-  SELF, checks, emailOf, jodyTop, judgeJson, mail, mailSignal, pt, rec, sid, sticky, thread, world, writeJson, type Scenario,
+  SELF, checks, emailOf, jodyTop, judgeJson, mail, mailSignal, pt, rec, sid, sticky, thread, widget, world, writeJson, type Scenario,
 } from '../types.js';
 
 const nb = (what: string): { pass: false; got: string } => ({ pass: false, got: `Not built: ${what}` });
@@ -206,8 +207,31 @@ export const IN: Scenario[] = [
   rec('IN', 11, 'Pin a widget', false,
     'The principal docks the Redwood pipeline widget.',
     'refresh the widget quietly and keep it first. It is never retired.',
-    () => nb('the dock gesture'),
-    'NOT BUILT: a dock gesture (BoardSignalKind has no dock event, so a pinned widget cannot be told apart from any other)'),
+    async () => {
+      const t = pt(15, 10, 0);
+      // The widget is Jody's and past its time, so only the pin keeps it on the board.
+      const pipeline = { ...widget('wpipe', 'pipeline', { by: 'jody', y: 520 }), born: t - 8 * DAY, data: { recipe: 'pipeline', jody: { move: 'mv_pipe', expires_at: t - DAY } } };
+      const other = widget('wother', 'hiring_loop', { y: 20 });
+      const w = world({ now: t, catalog: [...SIM_CATALOG, ...SIM_EXTRA_CARDS], config: { access: { connected: ['mail', 'calendar'], missing: [] } }, items: [other, pipeline] });
+      const events: { type: string; item?: string; action?: { kind: string } }[] = [];
+      w.mind.on((e) => { events.push(e as never); });
+      const before = w.host.txns.length;
+      const d = await w.mind.ingest(gesture('widget_pinned', t, 'wpipe', true));
+      const quiet = w.host.txns.length === before && d.presence.length === 0 && d.moves.length === 0;
+      const first = w.mind.refreshOrder()[0];
+      w.host.clock.advance(31 * DAY);
+      await w.mind.tick();
+      w.host.clock.advance(DAY);
+      await w.mind.tick();
+      const kept = w.board().items.wpipe;
+      const c = checks();
+      c.ok('refresh the widget quietly: a refresh_widget action for it', events.some((e) => e.type === 'action' && e.item === 'wpipe' && e.action?.kind === 'refresh_widget'), JSON.stringify(events.map((e) => e.type)));
+      c.ok('silent_expected: nothing said, nothing changed', quiet);
+      c.ok('keep it first', first === 'wpipe', w.mind.refreshOrder().join(','));
+      c.ok('it is never retired, even 30 days on', !!kept && !(kept.data as { faded?: boolean }).faded, kept ? 'faded' : 'gone');
+      c.ok('still first after the 30 days', w.mind.refreshOrder()[0] === 'wpipe', w.mind.refreshOrder().join(','));
+      return c.done(`${d.outcome}; order ${w.mind.refreshOrder().join(', ')}.`);
+    }),
 
   rec('IN', 12, 'Link a note to a person', true,
     'The principal links Jody\'s "Atlas security docs" note to Marcus.',

@@ -1,6 +1,6 @@
 # Jody mind: Integration
 
-How jody-mind plugs into jody-app. Written 2026-12-18 (PT) as a plan, before any host existed; section 0 and the second half of section 10 were added on 2026-12-19 (PT), when jody-app wired it in behind its `mind.on` switch.
+How jody-mind plugs into jody-app. Written 2026-12-18 (PT) as a plan, before any host existed; section 0 and the second half of section 10 were added on 2026-12-19 (PT), when jody-app wired it in behind its `mind.on` switch. The widget rows of section 0 and the Phase I table at the end of section 10 were added later the same day (PT), after Phase I was built here and jody-app added its `mind.widgets` switch.
 
 Sources: `Intelligence3/docs/inventory/jody-app.md` and `jody-kit.md` (cited as "the inventory"), `Intelligence3/docs/EXPRESSION_LAYER_SPEC.md`, and, where marked, a read only look at `jody-app/shared/google/gcal.js`. Anything the inventory does not confirm is marked "(unverified)". All app paths are relative to `jody-app/` and all kit paths to `jody-kit/`.
 
@@ -22,12 +22,17 @@ jody-app now hosts this package behind its `mind.on` switch (off by default). Th
 | `tick()` | the worker's one-minute alarm | Wired |
 | `scan()` | every 30 minutes from the host | Wired |
 | Mail and calendar signals | the host polls every 5 minutes and feeds what is new (`created`, `starting`, new mail) | Partial: no `updated`, `cancelled` or `ended` (gap 1) |
-| Board signals | the new tab diffs its store: `created`, `edited`, `removed`, `answered` | Partial (gap 2 closed for these four; the rest of section 11 is not sent) |
+| Board signals | the new tab diffs its store: `created`, `edited`, `removed`, `answered`; with `mind.widgets` on also `widget_added`, `widget_removed`, `widget_pinned`, `widget_row_opened` | Partial (gap 2 closed for these; the rest of section 11 is not sent; pin has no control in the app yet, and only three renderers pass a row id) |
 | `resolve`, `undo` | `mind.resolve` from the proposal's answer; `mind.undo` when the app's own undo takes a move back | Wired |
 | Outcomes | accepted, declined, undone, removed, answered through the mind; `ignored` written by the host to `mind.ledgers` when a proposal runs out | Wired |
 | `presence` | the bubble line and the notification are played | Partial: no cursor, glide, undo toast or off-screen count |
 | `action` | never run; counted | Gap 3 |
-| `ask()` and `handed_to_jody` | not called: typed asks still go to the app's runtime | Not wired |
+| `ask()` and `handed_to_jody` | not called: typed asks still go to the app's runtime | Not wired. So the typed "add the X widget" path (`widgetAsked`) cannot be reached in the app |
+| Widget catalog (Phase I) | `extension/src/mind/catalogPort.js`: a `CatalogPort` built from the active harness bundle, behind the app's switch `mind.widgets` (app decision D-140), off by default. The ten stock recipes have interim starting copy (`use_when`, `shows`) and tags in the adapter until the recipes carry `use_when`, `shows` and `tags` themselves; the app's recipe schema and the kit's recipe type now allow those optional fields | Wired behind `mind.widgets` |
+| Widget digests | `extension/src/mind/digest.js`: one digest per renderer from `widget_data`, put in `snapshot().digests` | Wired behind `mind.widgets`; computed in the app, not the kit (H4 as written) |
+| Widget creation | `apply` creates the widget for an `add` of type `widget`: a record like the app's own `addWidget`, then the app's refresh | Wired behind `mind.widgets` |
+| `refresh_widget` action | the host refreshes the widget named in the `action` event (the mind emits it when a widget is pinned) | Wired behind `mind.widgets` |
+| `first_week_until` | not passed by the app, so the `first_week` tag never reaches the shortlist | Gap |
 | `applyLearning` | runs inside `tick()` once a day, as the package already does | Wired |
 
 The host does not trust the package's autonomy: every transaction passes the app's own "writes ask first" check (`extension/src/mind/clamp.js`) before it touches the board, and what must ask is shown as a proposal built by the host.
@@ -106,7 +111,7 @@ The host passes `createOpenRouter({ apiKey })` from `jody-mind/openrouter`.
 2. **No operation log on the board.** The inventory says the data layer has an op log for sync (`op_log` store) but gives no hook for local board changes by gesture. Board signals must be derived from a store subscription and a diff of snapshots, debounced.
 3. **Gmail has no send or draft tool** (inventory). The mind's `act()` emits an action event, so a "Draft it" chip needs a host tool that does not exist yet.
 4. **The two board write paths** (inventory gap 4) must be one before the mind applies transactions.
-5. **Policy not enforced** (inventory gap 10): `max_unrequested_widgets_per_day` has no code behind it. The mind has its own budgets, so this is only a risk of two budgets disagreeing.
+5. **Policy not enforced** (inventory gap 10): `max_unrequested_widgets_per_day` has no code behind it in the app. The mind now enforces the same number itself (`CAPS.widgets_unrequested_day`, validator M15), so the app should not add a second counter (H7 below).
 6. **No store with time to live** (section 8). Closed on 2026-12-19: the app has `extension/src/mind/derivedStore.js`.
 
 **Found while wiring the app (2026-12-19). Each is what the app passes today and what it would need:**
@@ -122,8 +127,23 @@ The host passes `createOpenRouter({ apiKey })` from `jody-mind/openrouter`.
 13. **No way to say an outcome was "ignored".** `OutcomeKind` has `ignored` and learning counts it, but no signal or method records it. The host writes it straight to `mind.ledgers.outcome` when a proposal passes its `expires_at` unanswered. Needed here: an `ignored` board signal, or the tidy step recording it.
 14. **A host cannot see a move before it is compiled.** `ports.board.apply` receives ops, and the move arrives a moment later in the `presence` event. The app's clamp therefore works on ops, and the host attaches the move's id to a proposal it made after the fact. Needed here: pass the move (or its id) with the transaction.
 15. **One model provider.** The package has an OpenRouter client only. A person whose only key is for another provider gets the model-free mind. Needed: a second `ModelPort`, or the app's router behind the port.
-16. **Typed asks are not routed here.** The Jody bar still goes to the app's runtime, so `ask()`, the `answer` path and `handed_to_jody` are unused, and `instructed` moves never happen. Needed: an owner's decision on which Jody answers a typed ask.
+16. **Typed asks are not routed here.** The Jody bar still goes to the app's runtime, so `ask()`, the `answer` path and `handed_to_jody` are unused, and `instructed` moves never happen. That includes a typed "add the X widget", which the mind matches by code but the app never sends. Needed: an owner's decision on which Jody answers a typed ask.
 17. **The board watcher trusts an empty calendar.** `watchItem` says "Thursday 3:00 pm is free." whenever no event overlaps, including when no calendar is connected or the read failed and the host answered with no events. `config.access` is not consulted. The app works around it: with no calendar connected it does not send `created` or `edited` signals at all, and its calendar adapter fails by name instead of returning an empty list, so the step is skipped. Needed here: `watchItem` (and the calendar detectors) should stay quiet when `access.connected` lacks `calendar`, and `CalendarPort` should have a way to say "unknown".
+
+**Widgets, Phase I (host work H1 to H8 from `docs/PHASE_I_BOARD_FLUENCY.md` section 9). Status as of 2026-12-19 (PT), after jody-app's `mind.widgets` switch (D-140):**
+
+| Id | Host work | Status |
+| :-- | :-- | :-- |
+| H1 | A catalog adapter from the harness bundle's recipes to `WidgetCard` | Done in the app (`catalogPort.js`), behind `mind.widgets` |
+| H2 | Recipe fields the mind needs (`use_when`, `shows`, `tags`; the spec also names `singleton`, `accepts`, `params`) | Partly: the app's recipe schema and the kit's recipe type allow optional `use_when`, `shows`, `tags`, `singleton`, `accepts` and `params`, and the adapter supplies interim copy and tags for the ten stock recipes. The recipes themselves do not carry them yet, so no stock widget has `accepts` and the mind cannot refresh one |
+| H3 | A digest beside each renderer | Done in the app, not beside the renderers: `digest.js` makes one per renderer from `widget_data`. Only three renderers pass a row id |
+| H4 | `snapshot()` fills `widgets` and `digests` | Partly: the app fills `snapshot().digests`. Open: digests computed in the kit rather than the app, as H4 is written |
+| H5 | `apply` creates a real widget for an `add` of type `widget` | Done behind `mind.widgets`: a record like the app's own `addWidget`, then the app's refresh |
+| H6 | The four widget signals from gestures | Partly: `widget_added`, `widget_removed`, `widget_pinned`, `widget_row_opened` are sent. Pin has no control in the app yet, and only three renderers pass a row id |
+| H7 | One budget, not two | Done by leaving it to the mind: the app adds no count of its own on the mind's path, so M15's one a day is the only budget |
+| H8 | Lane names (`now, next, later` against `to_sort, now, later, delegate, eliminate`) | Not changed by Phase I; still open (section 3) |
+
+Also open, and not among H1 to H8 as the spec wrote them: `first_week_until` is not passed by the app; the typed "add the X widget" path is not reachable because the app does not call `mind.ask` (gap 16); Harness Studio has no way yet to author the new recipe fields; and the fleet counts. (The lead's note filed Harness Studio authoring under H7 and the fleet counts under H8; in the spec H7 is the budget and H8 the lane names, so they are listed here by name.)
 
 **From the kit (`jody-kit`), from the inventory and `EXPRESSION_LAYER_SPEC.md` (the K list at about line 242):**
 
@@ -145,7 +165,7 @@ The host passes `createOpenRouter({ apiKey })` from `jody-mind/openrouter`.
 
 ## 11. Board gestures to `BoardSignal` kinds
 
-The host emits `{ kind: 'board', id, at, signal: { kind, at, item, jodys, detail? } }` to `mind.ingest`. `jodys` is true when Jody made the item. This is what the mind does with each kind (read from `gesture` in `src/mind.ts`):
+The host emits `{ kind: 'board', id, at, signal: { kind, at, item, jodys, detail? } }` to `mind.ingest`. `jodys` is true when Jody made the item. This is what the mind does with each kind (read from `gesture` in `src/mind.ts`; the four widget kinds are Phase I):
 
 | Gesture | `BoardSignalKind` | What the mind does |
 | :-- | :-- | :-- |
@@ -163,6 +183,10 @@ The host emits `{ kind: 'board', id, at, signal: { kind, at, item, jodys, detail
 | Change the autonomy chip | `autonomy_changed` | Ignored today (scenario IN-10) |
 | Link two items | `linked` | Ignored today (scenario IN-12) |
 | Tick or group items | `ticked`, `grouped` | Ignored today |
+| Add a widget by hand | `widget_added` (`detail.recipe`) | Their widget: the key is recorded as wanted and never offered. A Jody widget: nothing |
+| Remove a widget | `widget_removed` (`detail.recipe`, `detail.move` for a Jody widget) | A Jody widget: outcome removed, the key is not offered for 30 days. Their own: nothing. Either way a pin on it ends |
+| Pin a widget | `widget_pinned` (`detail.pinned: false` to unpin) | Never tidied away, listed first by `mind.refreshOrder()`, and a `refresh_widget` action event is emitted for the host to run |
+| Open a widget row | `widget_row_opened` (`detail.row`, `detail.recipe`) | Recorded; when a matter is about that row, its Jody move gets outcome opened |
 
 For a Jody item the mind finds the move from `detail.move` or from the item's meta. Without either it records nothing.
 

@@ -18,7 +18,7 @@ export const rungLabel = (r: number): string => RUNGS[r]?.label ?? `Rung ${r}`;
 export const KIND: Record<MoveKind, string> = {
   none: 'nothing', act: 'a direct change', note: 'a note on an item', place: 'a new sticky note', refresh: 'a refreshed card',
   ask: 'a question', prepare: 'a piece of prepared work', propose: 'a proposal', gather: 'a group of related items',
-  page: 'a page', say: 'a line in the bubble', notify: 'a notification', retire: 'a tidy-up of old notes',
+  page: 'a page', say: 'a line in the bubble', notify: 'a notification', widget: 'a widget from the library', retire: 'a tidy-up of old notes',
 };
 
 export const OUTCOME: Record<DecisionOutcome, string> = {
@@ -29,7 +29,7 @@ export const OUTCOME: Record<DecisionOutcome, string> = {
 const GATE: Record<string, string> = {
   noise: 'Noise filter', already_knows: 'Already knows', judge: 'Judgment', rung: 'How loud', write: 'Writing', repair: 'Repair',
   hold: 'Hold', release: 'Release', brief: 'Brief', board: 'Board', learn: 'Learning', ask: 'Question', asked: 'Asked before',
-  budget: 'Budget', quiet: 'Quiet', model: 'Model', retire: 'Tidy-up',
+  budget: 'Budget', quiet: 'Quiet', model: 'Model', retire: 'Tidy-up', shortlist: 'Widget shortlist', widget: 'Widget',
 };
 export const gateName = (s: string): string => GATE[s] ?? (/^[A-Z]\d+$/.test(s) ? `Check ${s}` : s.replace(/[._]/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 

@@ -8,6 +8,7 @@
  * fields; they are mirrored so a kit item passes in whole and `applyOps` and `invertOps` carry
  * them through untouched. The host (jody-app) has a type test that fails when the two drift.
  */
+import type { WidgetDigest } from './catalog.js';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
@@ -101,6 +102,8 @@ export interface BoardSnapshot {
   zones?: Partial<Record<ZoneName, Rect>>;
   /** Item id of each widget by recipe key, for `{ widget }` anchors. */
   widgets?: Record<string, string>;
+  /** What each widget shows now, by widget item id. Absent for hosts that cannot supply it. */
+  digests?: Record<string, WidgetDigest>;
 }
 
 export const isJodys = (item: Item | undefined): boolean => item?.by === 'jody';

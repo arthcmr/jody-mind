@@ -1,6 +1,6 @@
 # Jody mind: CLAUDE.md
 
-Status: **building**. The core is built and tested. It is wired into jody-app behind that app's `mind.on` switch, off by default (2026-12-19 PT; see `docs/INTEGRATION.md` section 0 for what is wired and what is still a gap). Last checked 2026-12-18 (PT): 22 test files, 1298 tests, all passing; 90 scenario records, 64 pass, 0 fail, 26 skipped on purpose.
+Status: **building**. The core is built and tested, and Phase I (board fluency and the widget catalog, `docs/PHASE_I_BOARD_FLUENCY.md`) was built on 2026-12-19 (PT). The mind is wired into jody-app behind that app's `mind.on` switch, off by default, and the app's widget side sits behind a second switch, `mind.widgets`, also off by default (see `docs/INTEGRATION.md` section 0 for what is wired and what is still a gap). Last checked 2026-12-19 (PT): 26 test files, 1823 tests, all passing; 104 scenario records, 79 pass, 0 fail, 25 skipped on purpose.
 
 ## 1. What this is
 
@@ -18,6 +18,7 @@ jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is 
 | `docs/ARCHITECTURE.md` | You need the pipeline, the data model, the ports, or what runs on the device and what runs on the server. |
 | `docs/DECISIONS.md` | You are about to change a rule, add a dependency, or wonder why something is the way it is. |
 | `docs/INTEGRATION.md` | You are wiring the mind into jody-app, or writing an adapter. |
+| `docs/PHASE_I_BOARD_FLUENCY.md` | You are touching the widget catalog, digests, the `widget` move, validators M14 to M16 or the widget signals. Built 2026-12-19; its last section says what differs from the spec. |
 | `docs/BUILD_CONTRACTS.md` | You are about to write a helper. Check that a frozen module does not already do it. |
 | `docs/SUBAGENTS.md` | You are splitting work between a lead and workers. |
 | `docs/DESIGN_SYSTEM.md` | You are touching the dashboard look and feel. |
@@ -59,7 +60,7 @@ Run the whole gate with `npm run test:all`. It runs these in order:
 5. `npm run build:dashboard` (needs the dashboard config)
 6. `npm run e2e` (`node scripts/e2e.mjs`: builds the dashboard, drives every view in Chromium, saves screenshots to `dashboard/screenshots/`)
 
-Checked on 2026-12-18 (PT): all six steps pass.
+Checked on 2026-12-18 (PT): all six steps pass. On 2026-12-19 (PT), after Phase I, all six steps were run again with `npm run test:all` and pass (`check:pure` reports 69 files).
 
 ## 6. Conventions
 

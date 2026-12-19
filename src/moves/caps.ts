@@ -7,6 +7,8 @@ export const CAPS = {
   list_min: 3, list_max: 5, list_item: 12, why: 12, quote: 20,
   /** Everything of Jody's own a person sees before a tap. */
   surface: 40,
+  /** Widgets Jody may offer in a day without being asked. The app's `max_unrequested_widgets_per_day`. */
+  widgets_unrequested_day: 1,
 } as const;
 
 export const formCap = (form: WordForm): number =>
