@@ -33,6 +33,7 @@ Ports are described in `docs/ARCHITECTURE.md` section 5. A working in-memory hos
 | `docs/ARCHITECTURE.md` | Pipeline, data model, ports, what runs where |
 | `docs/DECISIONS.md` | Decisions and open questions for the owner |
 | `docs/INTEGRATION.md` | How to plug into jody-app later |
+| `docs/PHASE_I_BOARD_FLUENCY.md` | Spec for the next phase: the widget catalog, widget digests and the `widget` move (not built) |
 | `docs/BUILD_CONTRACTS.md` | Frozen shared modules to reuse |
 | `docs/SUBAGENTS.md` | How work is split and gated |
 | `docs/DESIGN_SYSTEM.md` | Dashboard look and feel (written separately) |

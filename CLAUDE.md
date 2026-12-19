@@ -18,6 +18,7 @@ jody-kit is the body: the board, the cards, the cursor, the toasts. jody-app is 
 | `docs/ARCHITECTURE.md` | You need the pipeline, the data model, the ports, or what runs on the device and what runs on the server. |
 | `docs/DECISIONS.md` | You are about to change a rule, add a dependency, or wonder why something is the way it is. |
 | `docs/INTEGRATION.md` | You are wiring the mind into jody-app, or writing an adapter. |
+| `docs/PHASE_I_BOARD_FLUENCY.md` | You are giving the mind knowledge of the widget library, widget contents, or a way to add a widget. Spec only, not built. |
 | `docs/BUILD_CONTRACTS.md` | You are about to write a helper. Check that a frozen module does not already do it. |
 | `docs/SUBAGENTS.md` | You are splitting work between a lead and workers. |
 | `docs/DESIGN_SYSTEM.md` | You are touching the dashboard look and feel. |

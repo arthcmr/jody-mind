@@ -99,6 +99,8 @@ The host passes `createOpenRouter({ apiKey })` from `jody-mind/openrouter`.
 | K9 | Board signals | Semantic events from gestures (section 11 below) |
 | K10 | Writing state on cards | A card accepts `state: 'writing'` and shows a skeleton |
 
+**From Phase I (not built):** the widget catalog, widget digests, widget creation on `apply` and four widget signals. The host work is listed as H1 to H8 in `docs/PHASE_I_BOARD_FLUENCY.md`, section 9.
+
 ## 11. Board gestures to `BoardSignal` kinds
 
 The host emits `{ kind: 'board', id, at, signal: { kind, at, item, jodys, detail? } }` to `mind.ingest`. `jodys` is true when Jody made the item. This is what the mind does with each kind (read from `gesture` in `src/mind.ts`):

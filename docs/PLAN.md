@@ -51,6 +51,7 @@ The right column maps to the phases of `Intelligence3/docs/IMPLEMENTATION_PLAN.m
 | F. First five minutes and first week | Phase 5 | Partly: `orgSketch`, `mapGaps`, `unlockQueue` | Real calendar history; most FW records are skipped | The ten FW records pass. Today 0 of 10 (all skipped). |
 | G. Learning and feel | Phase 6 | Partly: `applyLearning`, `proposeShifts`, `sureReliability`, `explanationLevel`, `styleFrom` exist and are tested; two-dismissals rule runs inside `createMind` | The host must call `applyLearning` weekly and feed `styleFrom` | Rung table rows move for a real person after a month. Not testable here. |
 | H. The second person | Phase 7 | Fleet counts only (`aggregateOutcomes`) | A deployed server and a second user | Out of scope. |
+| I. Board fluency and the widget catalog | New (raised during integration, 2026-12-19 PT) | No. Spec only: `docs/PHASE_I_BOARD_FLUENCY.md` | The host must supply a widget catalog, widget digests in the snapshot, widget creation on `apply`, and four widget signals (section 9 of the spec) | The fourteen WG records in the spec pass, and a 60 card catalog yields a stable shortlist of five at most. |
 
 ## 5. Acceptance targets
 

@@ -279,3 +279,5 @@ Other gaps found while writing this map:
 - `npm run test:all` passes end to end as of 2026-12-18 (PT).
 - `styleFrom` and `explanationLevel` are not wired into `createMind` (see 2.10). `applyLearning` runs from `tick()`.
 - Lanes `triage`, `scout`, `enrich`, `batch_memory`, `weekly_review` and `deep` are defined in `DEFAULT_LANES` but no pipeline step uses them (2.13).
+
+**Phase I (spec only, written 2026-12-19 PT).** `docs/PHASE_I_BOARD_FLUENCY.md` specifies a `CatalogPort` (the widget library as data), widget digests in `BoardSnapshot`, a `widget` move kind, validators M14 to M16, a code shortlist for choosing among dozens of widgets, four widget board signals, and scenario group WG (14 records). Nothing in `src/` has changed for it. It closes IN-11 when built.
